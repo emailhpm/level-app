@@ -277,6 +277,7 @@ const VIEWS = {
     return `<header class="hello"><div><p class="sub">Hallo ${esc(S.profile.name)}</p><h1>${moodLine()}</h1></div><button class="avatar" data-do="tab" data-arg="ich" aria-label="Dein Profil">${faceImg()}</button></header>
       ${heroCard()}
       ${actions()}
+      ${S.face?.selfie ? '' : '<article class="card"><h2>Neues Gesicht für deine Figuren</h2><p>Sie nutzen noch dein Spiegelfoto. Wähl ein Foto, auf dem dein Gesicht frei ist.</p><div class="pills"><button class="pill" data-do="face">Foto auswählen</button></div></article>'}
       ${weekGoals()}
       ${calendar()}
       <section class="section"><header><h2>Kraftziele</h2></header>${Object.keys(L.CHALLENGES).map(challenge).join('')}</section>
@@ -292,8 +293,7 @@ const VIEWS = {
           (d, i) => `<section class="day"><header><div><h2>${esc(d.name)}${!done && d.name === next ? ' <mark>Als Nächstes</mark>' : ''}</h2>${d.note ? `<p class="sub">${esc(d.note)}</p>` : ''}</div><button class="cta${done === d.name ? ' on' : ''}" data-do="check" data-arg="${esc(d.name)}" aria-pressed="${done === d.name}">${done === d.name ? 'Abgehakt' : 'Abhaken'}</button></header>
           <ul class="plan">${d.warmup ? `<li class="warm">${fig('Laufen', 3)}<span><b>Aufwärmen</b><small>${esc(d.warmup)}</small></span></li>` : ''}${d.exercises.map((e, k) => `<li><button data-do="exercise" data-arg="${esc(e.name)}">${fig(full(e), k + i)}<span><b>${esc(e.name)}</b>${e.note ? `<small>${esc(e.note)}</small>` : ''}<span>${target(e)}</span></span></button></li>`).join('')}</ul></section>`,
         )
-        .join('')}
-      ${S.face?.selfie ? '' : '<article class="card" style="margin-top:32px"><h2>Dein Gesicht ohne Handy davor</h2><p>Die Figuren nutzen gerade dein Spiegelfoto. Mit einem Selfie erkennst du dich besser.</p><div class="pills"><button class="pill" data-do="face">Selfie auswählen</button></div></article>'}`;
+        .join('')}`;
   },
 
   boxen() {
@@ -964,7 +964,21 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && S.profile && !$('#sheet').open) render();
 });
 
+/** Übernimmt ein Gesicht aus dem Link (#face=…&skin=r,g,b), damit das Foto nicht ins öffentliche Repo muss. */
+async function faceFromLink() {
+  const q = new URLSearchParams(location.hash.slice(1));
+  const src = q.get('face') ?? '';
+  const skin = (q.get('skin') ?? '').split(',').map(Number);
+  // Landet als Bildquelle im HTML, deshalb nur echte Bilddaten zulassen.
+  if (!/^data:image\/(png|webp);base64,[\w+/=]+$/.test(src) || skin.length !== 3 || !skin.every(Number.isFinite)) return;
+  await setKv('face', { src, skin, selfie: true });
+  q.delete('face');
+  q.delete('skin');
+  history.replaceState(null, '', `#${q}`);
+}
+
 await loadState();
+await faceFromLink();
 await loadLook();
 render();
 ensureFace().catch(console.error);
