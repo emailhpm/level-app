@@ -21,7 +21,7 @@ html { background: #fff; -webkit-text-size-adjust: 100%; }
 body { font: 500 16px/1.4 'Mona Sans', system-ui, sans-serif; font-stretch: 104%; color: var(--ink); min-height: 100dvh; -webkit-tap-highlight-color: transparent; overscroll-behavior-y: none; }
 /* Liegt die App unter der Statusleiste, bleibt deren weiße Schrift auf diesem Streifen lesbar. */
 body::before { content: ''; position: fixed; inset: 0 0 auto; height: var(--safe-t); background: var(--ink); z-index: 6; }
-button, input, textarea { font: inherit; font-stretch: inherit; color: inherit; }
+button, input, textarea, select { font: inherit; font-stretch: inherit; color: inherit; }
 button { border: 0; background: none; padding: 0; cursor: pointer; text-align: inherit; touch-action: manipulation; }
 button:disabled { opacity: .5; }
 :focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
@@ -296,6 +296,41 @@ mark { display: inline-block; padding: 3px 10px; border-radius: 12px; background
 .fields.sets { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 1fr; }
 .fields.sets input { text-align: center; font-size: 24px; min-height: 68px; }
 
+/* Umfrage und Planvorschlag */
+.review { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 26px; }
+.review .cta { flex: none; }
+.review p { margin-top: 2px; }
+.due { background: var(--peach); }
+.due .pill.ghost { background: #fff; }
+.survey fieldset { border: 0; padding: 0; margin-top: 24px; min-width: 0; }
+.survey legend { font-weight: 650; font-size: 18px; letter-spacing: -.01em; padding: 0; }
+.choice { display: flex; flex-wrap: wrap; gap: 8px; }
+.choice legend { margin-bottom: 10px; }
+.choice label { position: relative; }
+.choice input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.choice span { display: block; padding: 12px 16px; border-radius: 24px; background: var(--mist); font-weight: 600; }
+.choice input:checked + span { background: var(--ink); color: #fff; }
+.choice input:focus-visible + span { outline: 3px solid var(--ink); outline-offset: 3px; }
+.states { list-style: none; padding: 0; margin-top: 12px; display: grid; gap: 8px; }
+.states li { display: flex; align-items: center; gap: 14px; padding: 8px; border-radius: 24px; background: var(--mist); }
+.states .thumb { width: 72px; height: 72px; flex: none; }
+.states div { flex: 1; min-width: 0; }
+.ask { display: grid; grid-template-columns: 1fr 88px; gap: 8px; margin-top: 6px; }
+.ask select, .ask input { height: 44px; width: 100%; min-width: 0; border: 2px solid transparent; border-radius: 16px; background: #fff; padding: 0 12px; font-size: 16px; font-weight: 600; -webkit-appearance: none; appearance: none; }
+.ask select { padding-right: 30px; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2310110C' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E") no-repeat right 8px center / 20px; }
+.ask select:focus, .ask input:focus { outline: 0; border-color: var(--ink); }
+.ask label { position: relative; display: block; }
+.ask label input { padding-right: 32px; }
+.ask label i { position: absolute; right: 12px; top: 12px; font-style: normal; font-size: 14px; color: var(--soft); pointer-events: none; }
+.why { list-style: none; padding: 0; margin: 14px 0 26px; display: grid; gap: 10px; }
+.why li { display: flex; gap: 10px; }
+.why svg { width: 20px; height: 20px; margin-top: 1px; stroke-width: 2.6; }
+.mins { display: flex; align-items: center; gap: 6px; flex: none; padding: 8px 14px; border-radius: 18px; background: var(--mint); font-weight: 650; }
+.mins svg { width: 18px; height: 18px; }
+.plan.small .thumb { width: 64px; height: 64px; }
+.plan.small b { font-size: 17px; }
+.busy small { max-width: 28ch; font-weight: 500; color: var(--soft); }
+
 /* Start und Installation: schwarz wie der erste Bildschirm der Vorlage */
 body.dark { background: var(--ink); color: #fff; }
 .dark h1 { font-size: 44px; line-height: 1.04; }
@@ -317,7 +352,7 @@ dialog { border: 0; padding: 0; color: var(--ink); }
 dialog::backdrop { background: rgb(16 17 12 / .6); }
 #sheet.half { position: fixed; inset: auto 0 0; width: 100%; max-width: 480px; margin: 0 auto; max-height: 92dvh; border-radius: 36px 36px 0 0; background: #fff; padding: 22px 20px calc(var(--safe-b) + 22px); overflow-y: auto; }
 #sheet.half[open] { animation: rise .28s cubic-bezier(.2, .8, .2, 1); }
-#sheet.full { width: 100%; max-width: none; height: 100dvh; max-height: none; background: var(--ink); color: #fff; overflow-y: auto; }
+#sheet.full { width: 100%; max-width: none; height: 100dvh; max-height: none; background: var(--ink); color: #fff; overflow: hidden auto; }
 #sheet.full > .in { max-width: 480px; min-height: 100%; margin: 0 auto; padding: calc(var(--safe-t) + 16px) 18px calc(var(--safe-b) + 20px); display: flex; flex-direction: column; }
 @keyframes rise { from { transform: translateY(40%); opacity: 0; } }
 .head { display: flex; align-items: center; gap: 12px; }
@@ -363,34 +398,34 @@ dialog::backdrop { background: rgb(16 17 12 / .6); }
 .confetti i:nth-child(3n) { background: #FF8A1F; }
 .confetti i:nth-child(3n+1) { background: var(--ink); }
 .full:not(.joy) .confetti i:nth-child(3n+1) { background: #fff; }
-.confetti i:nth-child(1) { left: 5%; animation-delay: 0ms; --r: -280deg; }
-.confetti i:nth-child(2) { left: 46%; animation-delay: 560ms; --r: 333deg; }
-.confetti i:nth-child(3) { left: 87%; animation-delay: 160ms; --r: -386deg; }
-.confetti i:nth-child(4) { left: 28%; animation-delay: 720ms; --r: 439deg; }
-.confetti i:nth-child(5) { left: 69%; animation-delay: 320ms; --r: -492deg; }
-.confetti i:nth-child(6) { left: 10%; animation-delay: 880ms; --r: 545deg; }
-.confetti i:nth-child(7) { left: 51%; animation-delay: 480ms; --r: -598deg; }
-.confetti i:nth-child(8) { left: 92%; animation-delay: 80ms; --r: 651deg; }
-.confetti i:nth-child(9) { left: 33%; animation-delay: 640ms; --r: -304deg; }
-.confetti i:nth-child(10) { left: 74%; animation-delay: 240ms; --r: 357deg; }
-.confetti i:nth-child(11) { left: 15%; animation-delay: 800ms; --r: -410deg; }
-.confetti i:nth-child(12) { left: 56%; animation-delay: 400ms; --r: 463deg; }
-.confetti i:nth-child(13) { left: 97%; animation-delay: 0ms; --r: -516deg; }
-.confetti i:nth-child(14) { left: 38%; animation-delay: 560ms; --r: 569deg; }
-.confetti i:nth-child(15) { left: 79%; animation-delay: 160ms; --r: -622deg; }
-.confetti i:nth-child(16) { left: 20%; animation-delay: 720ms; --r: 675deg; }
-.confetti i:nth-child(17) { left: 61%; animation-delay: 320ms; --r: -328deg; }
-.confetti i:nth-child(18) { left: 2%; animation-delay: 880ms; --r: 381deg; }
-.confetti i:nth-child(19) { left: 43%; animation-delay: 480ms; --r: -434deg; }
-.confetti i:nth-child(20) { left: 84%; animation-delay: 80ms; --r: 487deg; }
-.confetti i:nth-child(21) { left: 25%; animation-delay: 640ms; --r: -540deg; }
-.confetti i:nth-child(22) { left: 66%; animation-delay: 240ms; --r: 593deg; }
-.confetti i:nth-child(23) { left: 7%; animation-delay: 800ms; --r: -646deg; }
-.confetti i:nth-child(24) { left: 48%; animation-delay: 400ms; --r: 299deg; }
-.confetti i:nth-child(25) { left: 89%; animation-delay: 0ms; --r: -352deg; }
-.confetti i:nth-child(26) { left: 30%; animation-delay: 560ms; --r: 405deg; }
-.confetti i:nth-child(27) { left: 71%; animation-delay: 160ms; --r: -458deg; }
-.confetti i:nth-child(28) { left: 12%; animation-delay: 720ms; --r: 511deg; }
+.confetti i:nth-child(1) { left: 0%; animation-delay: 1013ms; animation-duration: 2576ms; --r: -405deg; }
+.confetti i:nth-child(2) { left: 8%; animation-delay: 586ms; animation-duration: 2628ms; --r: 353deg; }
+.confetti i:nth-child(3) { left: 12%; animation-delay: 597ms; animation-duration: 3090ms; --r: 190deg; }
+.confetti i:nth-child(4) { left: 16%; animation-delay: 266ms; animation-duration: 2687ms; --r: 291deg; }
+.confetti i:nth-child(5) { left: 18%; animation-delay: 59ms; animation-duration: 3089ms; --r: -45deg; }
+.confetti i:nth-child(6) { left: 23%; animation-delay: 888ms; animation-duration: 2360ms; --r: 18deg; }
+.confetti i:nth-child(7) { left: 27%; animation-delay: 757ms; animation-duration: 3037ms; --r: 108deg; }
+.confetti i:nth-child(8) { left: 30%; animation-delay: 999ms; animation-duration: 2684ms; --r: -230deg; }
+.confetti i:nth-child(9) { left: 34%; animation-delay: 365ms; animation-duration: 2398ms; --r: -283deg; }
+.confetti i:nth-child(10) { left: 35%; animation-delay: 324ms; animation-duration: 3418ms; --r: 80deg; }
+.confetti i:nth-child(11) { left: 40%; animation-delay: 966ms; animation-duration: 2276ms; --r: -317deg; }
+.confetti i:nth-child(12) { left: 43%; animation-delay: 560ms; animation-duration: 2748ms; --r: -430deg; }
+.confetti i:nth-child(13) { left: 48%; animation-delay: 60ms; animation-duration: 2675ms; --r: -218deg; }
+.confetti i:nth-child(14) { left: 50%; animation-delay: 1017ms; animation-duration: 2869ms; --r: -468deg; }
+.confetti i:nth-child(15) { left: 52%; animation-delay: 312ms; animation-duration: 2674ms; --r: -106deg; }
+.confetti i:nth-child(16) { left: 56%; animation-delay: 585ms; animation-duration: 2998ms; --r: -373deg; }
+.confetti i:nth-child(17) { left: 63%; animation-delay: 504ms; animation-duration: 3322ms; --r: 189deg; }
+.confetti i:nth-child(18) { left: 65%; animation-delay: 568ms; animation-duration: 2856ms; --r: 265deg; }
+.confetti i:nth-child(19) { left: 70%; animation-delay: 436ms; animation-duration: 3121ms; --r: -348deg; }
+.confetti i:nth-child(20) { left: 71%; animation-delay: 386ms; animation-duration: 2630ms; --r: -152deg; }
+.confetti i:nth-child(21) { left: 76%; animation-delay: 965ms; animation-duration: 2344ms; --r: 447deg; }
+.confetti i:nth-child(22) { left: 75%; animation-delay: 447ms; animation-duration: 2400ms; --r: -591deg; }
+.confetti i:nth-child(23) { left: 85%; animation-delay: 242ms; animation-duration: 3022ms; --r: -498deg; }
+.confetti i:nth-child(24) { left: 85%; animation-delay: 652ms; animation-duration: 2379ms; --r: 591deg; }
+.confetti i:nth-child(25) { left: 91%; animation-delay: 980ms; animation-duration: 3351ms; --r: 571deg; }
+.confetti i:nth-child(26) { left: 94%; animation-delay: 303ms; animation-duration: 2214ms; --r: -352deg; }
+.confetti i:nth-child(27) { left: 93%; animation-delay: 2ms; animation-duration: 3002ms; --r: -376deg; }
+.confetti i:nth-child(28) { left: 1%; animation-delay: 538ms; animation-duration: 3094ms; --r: -367deg; }
 @keyframes fall { 0% { transform: translateY(0) rotate(0); opacity: 1; } 80% { opacity: 1; } 100% { transform: translateY(90dvh) rotate(var(--r)); opacity: 0; } }
 
 /* Kamera */

@@ -110,6 +110,13 @@ export function attempts(sessions, type) {
     });
 }
 
+/** Derselbe Tag drei Monate später, am Monatsende der letzte Tag. */
+export function nextReview(since) {
+  const month = addMonths(since.slice(0, 7), 3);
+  const last = daysBetween(`${month}-01`, `${addMonths(month, 1)}-01`);
+  return `${month}-${pad(Math.min(+since.slice(8), last))}`;
+}
+
 export const addMonths = (month, n) => {
   const [y, m] = month.split('-').map(Number);
   return toDay(new Date(y, m - 1 + n, 1, 12)).slice(0, 7);

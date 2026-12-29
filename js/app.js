@@ -1,6 +1,7 @@
 import * as L from './logic.js';
 import * as db from './db.js';
-import { POSES, poseFor, isCompound, draw, animate } from './figure.js';
+import { POSES, poseFor, draw, animate } from './figure.js';
+import { CATALOG, TIME, createPlan, duration, fullName, restFor } from './planner.js';
 
 const PLAN = `Push (Brust, Schultern, Trizeps, Bauch):
 Aufwärmen: 5 Minuten joggen, dann mobilisieren
@@ -22,8 +23,8 @@ Reverse Flys (Maschine) 3x12-15
 Bizepscurls (Kurzhanteln oder SZ-Stange) 3x8-12
 Hammercurls (Kurzhanteln) 3x10-12
 Beinbeuger (sitzend oder liegend) 3x10-12`;
-/** Pausen aus dem Plan in Sekunden, [ab, bis]. */
-const REST = { compound: [75, 90], isolation: [45, 60] };
+/** Seit wann der mitgelieferte Plan gilt. Danach richtet sich die erste Anpassung. */
+const PLAN_SINCE = '2026-12-30';
 const PHOTO_EVERY = 14;
 
 const ICONS = {
@@ -63,16 +64,17 @@ const today = () => L.toDay();
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const pct = (x) => `${Math.abs(x) < 0.0005 ? '±' : x > 0 ? '+' : '−'}${num(Math.abs(x * 100), 1)} %`;
 
-const S = { tab: 'heute', month: null, entry: null, profile: null, plan: null, key: null, boxRun: null, backup: null, face: null, figures: null, seen: 0, burn: null, sessions: [], weights: [], photos: [] };
+const S = { tab: 'heute', month: null, entry: null, profile: null, plan: null, key: null, boxRun: null, backup: null, face: null, figures: null, seen: 0, burn: null, okey: null, survey: null, proposal: null, oldPlan: null, later: null, sessions: [], weights: [], photos: [] };
 // `at` ordnet mehrere Einträge vom selben Tag, sonst wäre unklar, welches Foto das Startfoto ist.
 const byTime = (a, b) => (a.date === b.date ? a.at - b.at : a.date < b.date ? -1 : 1);
-const KV = ['profile', 'plan', 'key', 'boxRun', 'backup', 'face', 'figures', 'seen'];
+const KV = ['profile', 'plan', 'key', 'boxRun', 'backup', 'face', 'figures', 'seen', 'okey', 'survey', 'proposal', 'oldPlan', 'later'];
 
 async function loadState() {
   for (const k of KV) S[k] = await db.get(k);
   for (const n of ['sessions', 'weights', 'photos']) S[n] = (await db.all(n)).sort(byTime);
   S.seen ??= 0;
-  S.plan ??= { days: L.parsePlan(PLAN) };
+  S.plan ??= { days: L.parsePlan(PLAN), since: PLAN_SINCE };
+  if (!S.plan.since) await setKv('plan', { ...S.plan, since: today() });
 }
 const setKv = (k, v) => {
   S[k] = v;
@@ -115,9 +117,6 @@ async function ensureFace() {
   if (S.profile && !$('#sheet').open) render();
 }
 
-/** Name samt Zusatz: „Rudern (Maschine)“ sieht anders aus als „Rudern“. */
-const full = (e) => (e.note ? `${e.name} ${e.note}` : e.name);
-const restFor = (e) => REST[isCompound(poseFor(full(e))) ? 'compound' : 'isolation'];
 /** Fertige Bilder je Figur ({ bank: Blob, 'bank-2': Blob … }). Liegen nur auf dem Gerät, nie im Repo. */
 const pics = new Map();
 function pic(key) {
@@ -240,7 +239,7 @@ function moodLine() {
 }
 
 const range = (min, max) => (min ? `${min}–${max}` : max);
-const target = (e) => `${e.setsMin ? `${e.setsMin}–` : ''}${plural(e.sets, 'Satz', 'Sätze')} × ${e.reps ? range(e.repsMin, e.reps) : 'Maximum'}${e.unit ? ' Sekunden' : ''}`;
+const target = (e) => `${e.setsMin ? `${e.setsMin}–` : ''}${plural(e.sets, 'Satz', 'Sätze')} × ${e.reps ? range(e.repsMin, e.reps) : 'Maximum'}${e.unit ? ' Sekunden' : ''}${e.kg ? `, ${num(e.kg, 1)} kg` : ''}`;
 const faceImg = () => (pic('portrait') ? `<img class="portrait" decoding="sync" src="${pic('portrait')}" alt="">` : S.face?.src ? `<img src="${S.face.src}" alt="">` : esc(S.profile.name[0] ?? ''));
 const hours = (min) => (min < 60 ? `${num(min)} min` : `${Math.floor(min / 60)}:${String(Math.round(min % 60)).padStart(2, '0')} h`);
 const nextName = () => S.plan.days[L.nextDay(S.plan.days, S.sessions)].name;
@@ -361,6 +360,7 @@ const VIEWS = {
     const photoDue = !S.photos.length || L.daysBetween(S.photos.at(-1).date, today()) >= PHOTO_EVERY;
     return `<header class="hello"><div><p class="sub">Hallo ${esc(S.profile.name)}</p><h1>${moodLine()}</h1></div><button class="avatar" data-do="tab" data-arg="ich" aria-label="Dein Profil">${faceImg()}</button></header>
       ${todayCard()}
+      ${reviewCard()}
       ${calendar()}
       ${mountain()}
       ${shortcuts()}
@@ -373,10 +373,11 @@ const VIEWS = {
     const next = nextName();
     const done = on(today(), 'kraft')?.name;
     return `<header class="hello"><h1>Training</h1><button class="link" data-do="plan">Plan bearbeiten</button></header>
+      <article class="card review"><div><h2>${S.proposal ? 'Neuer Plan wartet' : 'Plan anpassen'}</h2><p class="sub">${S.proposal ? 'Schau ihn dir an' : reviewDue() ? 'Jetzt fällig' : `Wieder am ${date(L.nextReview(S.plan.since), { day: 'numeric', month: 'long' })}`}</p></div><button class="cta" data-do="${S.proposal ? 'proposal' : 'survey'}">${S.proposal ? 'Ansehen' : 'Umfrage'}</button></article>
       ${S.plan.days
         .map(
-          (d, i) => `<section class="day"><header><div><h2>${esc(d.name)}${!done && d.name === next ? ' <mark>Als Nächstes</mark>' : ''}</h2>${d.note ? `<p class="sub">${esc(d.note)}</p>` : ''}</div><button class="cta${done === d.name ? ' on' : ''}" data-do="check" data-arg="${esc(d.name)}" aria-pressed="${done === d.name}">${done === d.name ? 'Abgehakt' : 'Abhaken'}</button></header>
-          <ul class="plan">${d.warmup ? `<li class="warm">${fig('Laufen', 3)}<span><b>Aufwärmen</b><small>${esc(d.warmup)}</small></span></li>` : ''}${d.exercises.map((e, k) => `<li><button data-do="exercise" data-arg="${esc(e.name)}">${fig(full(e), k + i)}<span><b>${esc(e.name)}</b>${e.note ? `<small>${esc(e.note)}</small>` : ''}<span>${target(e)}</span></span></button></li>`).join('')}</ul></section>`,
+          (d, i) => `<section class="day"><header><div><h2>${esc(d.name)}${!done && d.name === next ? ' <mark>Als Nächstes</mark>' : ''}</h2>${d.note ? `<p class="sub">${esc(d.note)}</p>` : ''}<p class="sub">Etwa ${duration(d)} Minuten</p></div><button class="cta${done === d.name ? ' on' : ''}" data-do="check" data-arg="${esc(d.name)}" aria-pressed="${done === d.name}">${done === d.name ? 'Abgehakt' : 'Abhaken'}</button></header>
+          <ul class="plan">${d.warmup ? `<li class="warm">${fig('Laufen', 3)}<span><b>Aufwärmen</b><small>${esc(d.warmup)}</small></span></li>` : ''}${d.exercises.map((e, k) => `<li><button data-do="exercise" data-arg="${esc(e.name)}">${fig(fullName(e), k + i)}<span><b>${esc(e.name)}</b>${e.note ? `<small>${esc(e.note)}</small>` : ''}<span>${target(e)}</span></span></button></li>`).join('')}</ul></section>`,
         )
         .join('')}`;
   },
@@ -438,6 +439,7 @@ const VIEWS = {
         <li><button data-do="profile"><span>Profil<small>Name, Alter, Größe</small></span></button></li>
         <li><button data-do="loadFigures"><span>Figuren laden<small>${S.figures ? `${Object.keys(S.figures).length} Bilder geladen` : 'Datei „Level Figuren.json“ aus iCloud Drive'}</small></span></button></li>
         <li><button data-do="face"><span>Gesicht für die Übungen<small>${S.face?.selfie ? 'Aus deinem Selfie' : S.face?.src ? 'Aus deinem Spiegelfoto' : 'Noch keins'}</small></span></button></li>
+        <li><button data-do="okey"><span>OpenAI für den Trainingsplan<small>${S.okey ? 'Eingerichtet' : 'Noch nicht eingerichtet'}</small></span></button></li>
         <li><button data-do="key"><span>Claude-Einschätzung<small>${S.key ? 'Eingerichtet' : 'Noch nicht eingerichtet'}</small></span></button></li>
         <li><button data-do="backup"><span>Sicherung erstellen<small>${S.backup ? `Zuletzt am ${date(S.backup)}` : 'Noch keine. Deine Daten liegen nur auf diesem Gerät.'}</small></span></button></li>
         <li><button data-do="restore"><span>Sicherung einspielen<small>Ersetzt den aktuellen Stand</small></span></button></li>
@@ -628,7 +630,7 @@ const CONFETTI = `<span class="confetti" aria-hidden="true">${'<i></i>'.repeat(2
 /** Feiert mit dem Jubelbild, ohne geladene Figuren mit dem Fortschrittsfoto auf Schwarz. */
 function doneSheet(title, text, action = 'close', onClose = null) {
   const joy = pic('jubel');
-  sheet(`<div class="done">${CONFETTI}${joy ? `<img class="shape" src="${joy}" alt="">` : meImg('shape')}<div class="content"><h1>${title}</h1><p>${text}</p><div class="pills"><button class="pill lime" data-do="${action}">Fertig</button></div></div></div>`, joy ? 'joy' : 'full', onClose);
+  sheet(`<div class="done">${CONFETTI}${joy ? `<img class="shape" decoding="sync" src="${joy}" alt="">` : meImg('shape')}<div class="content"><h1>${title}</h1><p>${text}</p><div class="pills"><button class="pill lime" data-do="${action}">Fertig</button></div></div></div>`, joy ? 'joy' : 'full', onClose);
 }
 const levelUp = (lv, onClose = null) => doneSheet(`<small>Level ${lv.index + 1}</small><b>${lv.name}</b>`, `${lv.line} ${L.visits(S.sessions)} von ${GOAL.visits} Besuchen.`, 'close', onClose);
 
@@ -723,6 +725,43 @@ async function boxDone(minutes) {
   doneSheet(full ? `${minutes} Minuten geschafft.` : `${plural(minutes, 'Minute', 'Minuten')} geboxt.`, full ? `Boxen steht für diese Woche. ${L.visits(S.sessions)} von ${GOAL.visits} Besuchen.` : `Fürs Wochenziel zählen ${GOAL.boxMinutes} Minuten an einem Tag.`, 'close', closeAudio);
 }
 
+/* ---------- Trainingsplan anpassen ---------- */
+
+const FEEL = ['Zu leicht', 'Passend', 'Zu schwer'];
+const TIMES = ['Unter 50 min', '50–60 min', 'Über 60 min'];
+const FOCUS = ['Brust', 'Schultern', 'Rücken', 'Arme', 'Bauch', 'Beine', 'Klimmzüge'];
+const STATES = ['Läuft gut', 'Zu leicht', 'Zu schwer', 'Austauschen'];
+/** Figuren von Übungen ohne Gewichtsangabe. */
+const BODYWEIGHT = new Set(['liegestuetz', 'klimmzug', 'dips', 'plank', 'crunch', 'beinheben', 'rueckenstrecker']);
+
+const choice = (name, legend, options, picked, type = 'radio') =>
+  `<fieldset class="choice"><legend>${legend}</legend>${options.map((o) => `<label><input type="${type}" name="${name}" value="${o}"${picked.includes(o) ? ' checked' : ''}><span>${o}</span></label>`).join('')}</fieldset>`;
+const planExercises = () => S.plan.days.flatMap((d) => d.exercises);
+const reviewDue = () => today() >= L.nextReview(S.plan.since);
+
+function reviewCard() {
+  if (S.proposal) return '<article class="card due"><h2>Dein neuer Plan ist fertig</h2><p>Schau ihn dir an und übernimm ihn, wenn er passt.</p><div class="pills"><button class="pill" data-do="proposal">Vorschlag ansehen</button></div></article>';
+  if (!reviewDue() || today() < (S.later ?? '')) return '';
+  return '<article class="card due"><h2>Zeit für einen neuen Plan</h2><p>Drei Monate sind rum. Sag kurz, wie du stehst, dann passt ChatGPT dein Training an.</p><div class="pills two"><button class="pill ghost" data-do="laterPlan">In einer Woche</button><button class="pill" data-do="survey">Umfrage starten</button></div></article>';
+}
+
+/** Lässt aus der Umfrage einen Vorschlag erstellen, mit `wish` eine geänderte Fassung des letzten. */
+async function makePlan(wish = '') {
+  if (!S.okey) return A.okey('plan');
+  const recent = S.sessions.filter((x) => x.date > L.addDays(today(), -91));
+  const count = (type) => recent.filter((x) => x.type === type).length;
+  const stats = { visits: L.visits(recent), boxing: count('boxen'), pauses: count('pause'), startKg: S.weights[0]?.kg };
+  sheet(`<div class="busy" role="status">ChatGPT baut deinen Plan<small>Das kann eine Minute dauern. Lass die App so lange offen.</small></div>`);
+  try {
+    const plan = await createPlan(S.okey, { profile: S.profile, survey: S.survey, plan: S.plan.days, stats }, { preferred: CATALOG.filter((n) => S.figures?.[poseFor(n)]), previous: wish && S.proposal?.answer, wish });
+    await setKv('proposal', plan);
+    A.proposal();
+  } catch (e) {
+    closeSheet();
+    throw e;
+  }
+}
+
 /* ---------- Aktionen ---------- */
 
 /** Ausgeschnittene Gesichter aus dem zuletzt gewählten Foto */
@@ -792,7 +831,7 @@ const A = {
   },
   exercise(name) {
     const e = S.plan.days.flatMap((d) => d.exercises).find((x) => x.name === name);
-    sheet(`${head(esc(name), e.note ? `<p class="sub">${esc(e.note)}</p>` : '')}${fig(full(e), name.length, 'stage', true)}
+    sheet(`${head(esc(name), e.note ? `<p class="sub">${esc(e.note)}</p>` : '')}${fig(fullName(e), name.length, 'stage', true)}
       <ul class="list" style="margin-top:12px"><li class="line"><span>Ziel</span><span>${target(e)}</span></li><li class="line"><span>Pause</span><span>${restFor(e).join('–')} Sekunden</span></li></ul>${e.repsMin && !e.unit ? `<p class="sub">Schaffst du in allen Sätzen ${e.reps}, nimm beim nächsten Mal mehr Gewicht.</p>` : ''}`);
   },
   attempt(type) {
@@ -824,7 +863,7 @@ const A = {
   plan() {
     sheet(`${head('Trainingsplan')}<p>Eine Zeile pro Übung, zum Beispiel „Bankdrücken 4x6-10“. Ein Name mit Doppelpunkt beginnt ein neues Training.</p>
       <form data-form="plan"><label class="field">Dein Plan<textarea name="text" required spellcheck="false">${esc(L.formatPlan(S.plan.days))}</textarea></label><p id="plan-info" class="note" aria-live="polite"></p>
-      <div class="pills"><button class="pill">Plan speichern</button></div></form>`);
+      <div class="pills"><button class="pill">Plan speichern</button>${S.oldPlan ? '<button type="button" class="pill ghost" data-do="undoPlan">Vorherigen Plan zurückholen</button>' : ''}</div></form>`);
   },
 
   async box() {
@@ -960,6 +999,79 @@ const A = {
     closeSheet();
   },
 
+  /* ---------- Plan alle drei Monate anpassen ---------- */
+
+  survey() {
+    const old = S.survey;
+    const best = strongest('klimmzug');
+    const val = (x) => (x === null || x === undefined ? '' : num(x, 1));
+    const rows = planExercises().map((e, i) => {
+      const was = old?.exercises.find((x) => x.name === e.name);
+      return `<li>${fig(fullName(e), i)}<div><b>${esc(e.name)}</b><span class="ask"><select name="state${i}" aria-label="${esc(e.name)}: Wie läuft es?">${STATES.map((o) => `<option${o === was?.state ? ' selected' : ''}>${o}</option>`).join('')}</select>${BODYWEIGHT.has(poseFor(fullName(e))) ? '' : `<label><input name="kg${i}" inputmode="decimal" value="${val(e.kg ?? was?.kg)}" placeholder="–" aria-label="${esc(e.name)}: Gewicht in kg"><i>kg</i></label>`}</span></div></li>`;
+    });
+    sheet(`${head('Wie stehst du gerade?', '<p class="sub">Danach baut ChatGPT deinen neuen Plan.</p>')}<form data-form="survey" class="survey">
+      ${choice('feel', 'Dein Plan ist insgesamt', FEEL, [old?.feel ?? FEEL[1]])}
+      ${choice('time', 'So lange brauchst du pro Training', TIMES, [old?.time ?? TIMES[1]])}
+      <fieldset><legend>Deine Übungen</legend><p class="sub">Trag dein aktuelles Arbeitsgewicht ein, soweit du es weißt.</p><ul class="states">${rows.join('')}</ul></fieldset>
+      ${choice('focus', 'Darauf willst du den Fokus legen', FOCUS, old?.focus ?? ['Brust', 'Schultern'], 'checkbox')}
+      <div class="fields"><label class="field">Klimmzüge am Stück<input name="pullups" inputmode="numeric" value="${val(best ? Math.max(...best.sets) : old?.pullups)}" placeholder="0"></label><label class="field">Körpergewicht in kg<input name="kg" inputmode="decimal" required value="${val(S.weights.at(-1)?.kg)}"></label></div>
+      <label class="field">Schmerzen oder Verletzungen<input name="pain" value="${esc(old?.pain ?? '')}" placeholder="Keine"></label>
+      <label class="field">Was soll anders werden?<textarea class="short" name="wish" placeholder="Zum Beispiel: mehr freie Gewichte">${esc(old?.wish ?? '')}</textarea></label>
+      <p class="sub note">Fest eingeplant: ${GOAL.week} Einheiten pro Woche, davon 1 Mal Boxen, und ${TIME[0]} bis ${TIME[1]} Minuten pro Training.</p>
+      <div class="pills"><button class="pill lime">Neuen Plan erstellen</button></div></form>`);
+  },
+  async laterPlan() {
+    await setKv('later', L.addDays(today(), 7));
+    render();
+    toast('Alles klar, in einer Woche frage ich wieder.');
+  },
+  /** Zeigt den Vorschlag. Übernommen wird erst per Knopf. */
+  proposal() {
+    const p = S.proposal;
+    const pose = (e) => poseFor(fullName(e));
+    const all = (days) => days.flatMap((d) => d.exercises);
+    const had = new Set(all(S.plan.days).map(pose));
+    const has = new Set(all(p.days).map(pose));
+    const gone = all(S.plan.days).filter((e) => !has.has(pose(e)));
+    sheet(`${head('Dein neuer Plan')}<p>${esc(p.summary)}</p>
+      <ul class="why">${p.changes.map((c) => `<li>${icon('check')}${esc(c)}</li>`).join('')}</ul>
+      ${p.days.map((d) => `<section class="day"><header><div><h2>${esc(d.name)}</h2><p class="sub">${esc(d.note)}</p></div><span class="mins">${icon('clock')}${duration(d)} min</span></header><ul class="plan small">${d.exercises.map((e, i) => `<li class="warm">${fig(fullName(e), i)}<span><b>${esc(e.name)}${had.has(pose(e)) ? '' : ' <mark>Neu</mark>'}</b>${e.note ? `<small>${esc(e.note)}</small>` : ''}<span>${target(e)}</span></span></li>`).join('')}</ul></section>`).join('')}
+      <p class="sub note">Dazu 1 Mal pro Woche ${GOAL.boxMinutes} Minuten Boxen.${gone.length ? ` Raus sind: ${gone.map((e) => esc(e.name)).join(', ')}.` : ''}</p>
+      <div class="pills"><button class="pill lime" data-do="takePlan">Plan übernehmen</button></div>
+      <form data-form="tweak"><label class="field">Noch nicht ganz?<input name="wish" required placeholder="Zum Beispiel: Dips statt Butterfly"></label><div class="pills two"><button type="button" class="pill ghost" data-do="dropPlan">Verwerfen</button><button class="pill">Ändern lassen</button></div></form>`);
+  },
+  async takePlan() {
+    await setKv('oldPlan', S.plan);
+    await setKv('plan', { days: S.proposal.days, since: today() });
+    await setKv('proposal', null);
+    // Gewichte und Stand bleiben für die nächste Umfrage, Wunsch und Bewertungen gelten nur für diese.
+    await setKv('survey', { ...S.survey, wish: '', exercises: S.survey.exercises.map((e) => ({ ...e, state: STATES[0] })) });
+    S.tab = 'training';
+    doneSheet('Neuer Plan steht.', `Die nächste Anpassung ist am ${date(L.nextReview(today()))}.`);
+  },
+  async dropPlan() {
+    await setKv('proposal', null);
+    closeSheet();
+    toast('Vorschlag verworfen. Dein Plan bleibt, wie er ist.');
+  },
+  async undoPlan() {
+    const now = S.plan;
+    await setKv('plan', { ...S.oldPlan, since: now.since });
+    await setKv('oldPlan', now);
+    closeSheet();
+    toast('Vorheriger Plan ist zurück.');
+  },
+  okey(next = '') {
+    sheet(`${head('OpenAI verbinden')}<p>Damit ChatGPT deinen Plan anpassen kann, braucht die App einen API-Schlüssel mit Guthaben von platform.openai.com. Ein Plan kostet wenige Cent.</p>
+      <p class="note">Mit ChatGPT Pro oder Business gibt es jeden Monat Guthaben gratis dazu. Freischalten kannst du es in ChatGPT unter Einstellungen, Abrechnung.</p>
+      <p class="sub note">Der Schlüssel bleibt auf diesem Gerät. An OpenAI gehen deine Antworten, dein Plan, Alter, Größe, Gewicht und Trainingszahlen. Fotos und Name nicht.</p>
+      <form data-form="okey" data-next="${next}"><label class="field">API-Schlüssel<input name="key" type="password" autocomplete="off" placeholder="sk-…" ${S.okey ? '' : 'required'}></label><div class="pills${S.okey ? ' two' : ''}">${S.okey ? '<button type="button" class="pill ghost" data-do="delOkey">Entfernen</button>' : ''}<button class="pill">${next ? 'Speichern und Plan erstellen' : 'Speichern'}</button></div></form>`);
+  },
+  async delOkey() {
+    await setKv('okey', null);
+    closeSheet();
+  },
+
   async backup() {
     sheet('<div class="busy" role="status">Sicherung wird erstellt</div>');
     const file = new File([await db.exportAll()], `level-sicherung-${today()}.json`, { type: 'application/json' });
@@ -1011,7 +1123,7 @@ const FORMS = {
   async plan(f) {
     const days = L.parsePlan(f.text);
     if (!days.length) throw new Error('Keine Übung erkannt. Schreib eine pro Zeile, zum Beispiel „Kniebeuge 3x8“.');
-    await setKv('plan', { days });
+    await setKv('plan', { ...S.plan, days });
     closeSheet();
     toast('Plan gespeichert.');
   },
@@ -1040,6 +1152,20 @@ const FORMS = {
   async photo(f) {
     photoDone(await savePhoto(shot, f.date));
     shot = null;
+  },
+  async survey(f, form) {
+    const kg = need(f.kg, 'Das Körpergewicht');
+    const exercises = planExercises().map((e, i) => ({ name: e.name, state: f[`state${i}`], kg: parseNum(f[`kg${i}`]) }));
+    await setKv('survey', { date: today(), kg, feel: f.feel, time: f.time, focus: new FormData(form).getAll('focus'), pain: f.pain.trim(), wish: f.wish.trim(), pullups: parseNum(f.pullups), situps: strongest('situp')?.total ?? L.CHALLENGES.situp.start, exercises });
+    if (kg !== S.weights.at(-1)?.kg) await save('weights', { date: today(), kg });
+    await makePlan();
+  },
+  tweak: (f) => makePlan(f.wish.trim()),
+  async okey(f, form) {
+    if (f.key) await setKv('okey', f.key.trim());
+    if (form.dataset.next) return makePlan();
+    closeSheet();
+    toast('Schlüssel gespeichert.');
   },
   async key(f) {
     if (f.key) await setKv('key', f.key.trim());
