@@ -1,0 +1,38 @@
+const VERSION = '46dd6cadf9';
+const SHELL = 'level-' + VERSION;
+// Die Mess-Engine ist groß und ändert sich nicht mit der App, deshalb ein eigener Cache ohne Version.
+const ENGINE = 'level-engine-1.5.0';
+const FILES = ['./', 'css/app.css', 'js/app.js', 'js/logic.js', 'js/db.js', 'js/body.js', 'js/ai.js', 'fonts/urbanist-latin-wght-normal.woff2', 'fonts/urbanist-latin-wght-italic.woff2', 'icons/icon-180.png'];
+
+self.addEventListener('install', (e) => {
+  e.waitUntil(
+    caches
+      .open(SHELL)
+      .then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' }))))
+      .then(() => self.skipWaiting()),
+  );
+});
+
+self.addEventListener('activate', (e) => {
+  e.waitUntil(
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('level-') && k !== SHELL && k !== ENGINE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener('fetch', (e) => {
+  const url = new URL(e.request.url);
+  if (e.request.method !== 'GET' || url.origin !== location.origin) return;
+  const engine = url.pathname.includes('/vendor/');
+  e.respondWith(
+    caches.open(engine ? ENGINE : SHELL).then(async (c) => {
+      const hit = await c.match(e.request.mode === 'navigate' ? './' : e.request);
+      if (hit) return hit;
+      const res = await fetch(e.request);
+      if (engine && res.ok) await c.put(e.request, res.clone());
+      return res;
+    }),
+  );
+});
