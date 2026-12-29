@@ -3,6 +3,7 @@ import * as L from '../js/logic.js';
 
 const gym = (date, name = 'Push') => ({ id: date + name, type: 'kraft', name, date });
 const boxing = (date, minutes = 30) => ({ id: 'b' + date, type: 'boxen', name: 'Boxen', date, minutes });
+const off = (date) => ({ id: 'p' + date, type: 'pause', name: 'Ausfall', date });
 const pull = (date, ...sets) => ({ id: 'k' + date, type: 'klimmzug', name: 'Klimmzüge', date, sets });
 
 test('Besuche: ein Tag zählt einmal, Klimmzug-Versuche und Tage nach dem Zieldatum nicht', () => {
@@ -11,20 +12,29 @@ test('Besuche: ein Tag zählt einmal, Klimmzug-Versuche und Tage nach dem Zielda
   expect(L.visits([gym('2027-12-31'), gym('2028-01-01')])).toBe(1);
 });
 
-test('Level schalten genau am Schwellenwert um, Legende ist das Jahresziel', () => {
+test('Level schalten genau am Schwellenwert um, der Gipfel liegt bei 3 pro Woche minus 20 Ausfälle', () => {
+  expect(L.GOAL.visits).toBe(136);
   expect(L.levelFor(0)).toMatchObject({ index: 0, name: 'Lappen', missing: 3 });
   expect(L.levelFor(2).name).toBe('Lappen');
   expect(L.levelFor(3).name).toBe('Frischling');
-  expect(L.levelFor(99).name).toBe('Champion');
-  expect(L.levelFor(100)).toMatchObject({ name: 'Legende', next: null, missing: 0 });
+  expect(L.levelFor(100).name).toBe('Champion');
+  expect(L.levelFor(135).name).toBe('Champion');
+  expect(L.levelFor(136)).toMatchObject({ name: 'Legende', next: null, missing: 0 });
 });
 
-test('Tempo: ein Jahr mit 2 Besuchen pro Woche reicht für 100', () => {
-  expect(L.pace([], '2027-01-01').perWeek).toBeLessThan(2);
-  expect(L.pace([], '2027-12-31')).toEqual({ missing: 100, perWeek: 100 });
-  const year = Array.from({ length: 52 }, (_, w) => [gym(L.addDays('2027-01-04', w * 7)), boxing(L.addDays('2027-01-06', w * 7))]).flat();
-  expect(L.levelFor(L.visits(year)).name).toBe('Legende');
-  expect(L.pace(year, '2027-12-31').missing).toBe(0);
+test('Vorsprung: vor 2027 zählt jeder Besuch als Plus, danach läuft der Plan mit', () => {
+  const two = [gym('2026-12-29'), gym('2026-12-30')];
+  expect(L.lead(two, '2026-12-30')).toBe(2);
+  expect(L.lead(two, '2027-01-01')).toBe(2);
+  expect(L.lead([], '2027-07-02')).toBe(-68);
+  expect(L.lead([], '2028-02-01')).toBe(-136);
+});
+
+test('Ein Jahr mit 3 pro Woche und 20 Ausfällen erreicht genau den Gipfel', () => {
+  const all = Array.from({ length: 52 }, (_, w) => [0, 2, 4].map((d) => L.addDays('2027-01-04', w * 7 + d))).flat();
+  const year = all.map((d, i) => (i < 20 ? off(d) : gym(d))).filter((s) => s.date <= '2027-12-31');
+  expect(L.visits(year)).toBe(136);
+  expect(L.pauses(year)).toHaveLength(20);
 });
 
 test('Wochen laufen von Montag bis Sonntag, auch über Jahreswechsel und Zeitumstellung', () => {
@@ -35,21 +45,31 @@ test('Wochen laufen von Montag bis Sonntag, auch über Jahreswechsel und Zeitums
   expect(L.daysBetween('2027-03-27', '2027-03-29')).toBe(2);
 });
 
-test('Wochenziel braucht 2 Besuche und 30 Minuten Boxen', () => {
+test('Wochenziel braucht 3 Besuche und 30 Minuten Boxen', () => {
   const done = (...s) => L.weekStats(s, '2027-01-07').done;
   expect(done(gym('2027-01-04'), gym('2027-01-05'), gym('2027-01-06'))).toBe(false);
-  expect(done(boxing('2027-01-04'))).toBe(false);
-  expect(done(gym('2027-01-04'), boxing('2027-01-06', 29))).toBe(false);
-  expect(done(gym('2027-01-04'), boxing('2027-01-10'))).toBe(true);
-  expect(done(gym('2027-01-04'), boxing('2027-01-11'))).toBe(false);
+  expect(done(gym('2027-01-04'), boxing('2027-01-06'))).toBe(false);
+  expect(done(gym('2027-01-04'), gym('2027-01-05'), boxing('2027-01-06', 29))).toBe(false);
+  expect(done(gym('2027-01-04'), gym('2027-01-05'), boxing('2027-01-10'))).toBe(true);
+  expect(done(gym('2027-01-04'), gym('2027-01-05'), boxing('2027-01-11'))).toBe(false);
+});
+
+test('Ausfalltage senken das Wochenziel, zählen aber nicht, wenn doch trainiert wurde', () => {
+  const w = (...s) => L.weekStats(s, '2027-01-07');
+  expect(w(off('2027-01-04'), gym('2027-01-06'))).toMatchObject({ target: 2, visits: 1, done: false });
+  expect(w(off('2027-01-04'), gym('2027-01-06'), gym('2027-01-07'))).toMatchObject({ target: 2, done: true });
+  expect(w(off('2027-01-04'), off('2027-01-05'), off('2027-01-06'), off('2027-01-07'))).toMatchObject({ target: 0, done: true });
+  expect(w(off('2027-01-04'), gym('2027-01-04'))).toMatchObject({ target: 3, off: 0 });
 });
 
 test('Serie: laufende Woche bricht nicht, verpasste Woche schon', () => {
-  const full = (mon) => [gym(mon), boxing(L.addDays(mon, 2))];
+  const full = (mon) => [gym(mon), gym(L.addDays(mon, 1)), boxing(L.addDays(mon, 2))];
   const s = [...full('2027-01-04'), ...full('2027-01-11')];
   expect(L.streak(s, '2027-01-19')).toBe(2);
   expect(L.streak(s, '2027-01-26')).toBe(0);
   expect(L.streak([...s, ...full('2027-01-18')], '2027-01-24')).toBe(3);
+  const ill = [0, 1, 2].map((n) => off(L.addDays('2027-01-18', n)));
+  expect(L.streak([...s, ...ill], '2027-01-26')).toBe(3);
 });
 
 test('Boxstatistik summiert Minuten je Woche und zählt kurze Einheiten nicht als Serie', () => {

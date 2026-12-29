@@ -34,6 +34,8 @@ const ICONS = {
   camera: '<path d="M4 8h3l1.5-2.5h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/>',
   scale: '<rect x="3.5" y="4" width="17" height="16" rx="4"/><path d="M7.5 12a4.6 4.6 0 0 1 9 0zM12 12l1.6-2.6"/>',
   bolt: '<path d="M13 3 5 13.5h6L10.5 21 19 10.5h-6z"/>',
+  flame: '<path d="M12 2.5c.6 3.8 5.8 6 5.8 11.6a5.8 5.8 0 0 1-11.6 0c0-2.8 1.5-4.4 2.5-6 .4 1.5.9 2.4 1.9 2.8.4-3-.4-5.4 1.4-8.4z"/>',
+  glove: '<path d="M7 20v-4.5C5.2 14.6 4.5 13 4.5 10.500 4.500 6.500 7.500 4 11.500 4c4.500 0 7.500 2.500 7.500 6.500 0 2.500-1 4.300-2.500 5.200V20zM7 16.500h9.500"/>',
   bars: '<path d="M4 4h16M8 4v5a4 4 0 0 0 8 0V4"/>',
   left: '<path d="m14.5 6-6 6 6 6"/>',
   right: '<path d="m9.5 6 6 6-6 6"/>',
@@ -61,14 +63,15 @@ const today = () => L.toDay();
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const pct = (x) => `${Math.abs(x) < 0.0005 ? '±' : x > 0 ? '+' : '−'}${num(Math.abs(x * 100), 1)} %`;
 
-const S = { tab: 'heute', month: null, entry: null, profile: null, plan: null, key: null, boxRun: null, backup: null, face: null, sessions: [], weights: [], photos: [] };
+const S = { tab: 'heute', month: null, entry: null, profile: null, plan: null, key: null, boxRun: null, backup: null, face: null, figures: null, seen: 0, burn: null, sessions: [], weights: [], photos: [] };
 // `at` ordnet mehrere Einträge vom selben Tag, sonst wäre unklar, welches Foto das Startfoto ist.
 const byTime = (a, b) => (a.date === b.date ? a.at - b.at : a.date < b.date ? -1 : 1);
-const KV = ['profile', 'plan', 'key', 'boxRun', 'backup', 'face'];
+const KV = ['profile', 'plan', 'key', 'boxRun', 'backup', 'face', 'figures', 'seen'];
 
 async function loadState() {
   for (const k of KV) S[k] = await db.get(k);
   for (const n of ['sessions', 'weights', 'photos']) S[n] = (await db.all(n)).sort(byTime);
+  S.seen ??= 0;
   S.plan ??= { days: L.parsePlan(PLAN) };
 }
 const setKv = (k, v) => {
@@ -115,7 +118,32 @@ async function ensureFace() {
 /** Name samt Zusatz: „Rudern (Maschine)“ sieht anders aus als „Rudern“. */
 const full = (e) => (e.note ? `${e.name} ${e.note}` : e.name);
 const restFor = (e) => REST[isCompound(poseFor(full(e))) ? 'compound' : 'isolation'];
-const fig = (name, i, cls = 'thumb', live = false) => `<canvas class="${cls} c${i % 5}" data-fig="${poseFor(name)}"${live ? ' data-live' : ''} aria-hidden="true"></canvas>`;
+/** Fertige Bilder je Figur ({ bank: Blob, 'bank-2': Blob … }). Liegen nur auf dem Gerät, nie im Repo. */
+const pics = new Map();
+function pic(key) {
+  if (!S.figures?.[key]) return '';
+  if (!pics.has(key)) pics.set(key, URL.createObjectURL(S.figures[key]));
+  return pics.get(key);
+}
+/** Übernimmt Bilder als Data-URLs. Andere Inhalte werden verworfen. */
+async function addFigures(map) {
+  const good = Object.entries(map).filter(([k, v]) => /^[\w-]+$/.test(k) && /^data:image\/(png|webp|jpeg);base64,[\w+/=]+$/.test(v));
+  if (!good.length) throw new Error('In dieser Datei sind keine Figuren.');
+  for (const [k] of good) {
+    URL.revokeObjectURL(pics.get(k));
+    pics.delete(k);
+  }
+  await setKv('figures', { ...S.figures, ...Object.fromEntries(good.map(([k, v]) => [k, db.fromDataUrl(v)])) });
+  return good.length;
+}
+/** Figur in Pose `key`: das fertige Bild, bei `live` im Wechsel mit der zweiten Phase, sonst die gezeichnete. */
+function figure(key, cls, live = false) {
+  const src = pic(key);
+  if (!src) return `<canvas class="${cls}" data-fig="${POSES[key] ? key : 'pose'}"${live ? ' data-live' : ''} aria-hidden="true"></canvas>`;
+  const two = live && pic(`${key}-2`);
+  return `<span class="${cls} photo${two ? ' flip' : ''}" aria-hidden="true"><img decoding="sync" src="${src}" alt="">${two ? `<img decoding="sync" src="${two}" alt="">` : ''}</span>`;
+}
+const fig = (name, i, cls = 'thumb', live = false) => figure(poseFor(name), `${cls} c${i % 5}`, live);
 const running = new WeakMap();
 function paintOne(c) {
   running.get(c)?.();
@@ -144,6 +172,9 @@ async function unlog(s) {
   await db.del('sessions', s.id);
   S.sessions = S.sessions.filter((x) => x.id !== s.id);
 }
+/** Lässt den Kalendertag nach dem nächsten Zeichnen einmal auflodern. */
+const ignite = (day) => Object.assign(S, { burn: day, month: day.slice(0, 7) });
+const FIRE = `<span class="fire" aria-hidden="true">${['a', 'b', 'c'].map((c) => `<svg class="${c}" viewBox="0 0 24 24"><path d="M12 1c.8 4.600 7 7.200 7 13.400A7 7 0 0 1 5 14.400c0-3.300 1.800-5.300 3-7.200.5 1.800 1.100 2.900 2.300 3.400C10.800 7 9.800 4.600 12 1z"/></svg>`).join('')}${Array.from({ length: 12 }, (_, i) => `<i style="--x:${Math.round(Math.cos(i * 2.4) * (18 + i * 3))}px;--y:${-34 - (i % 5) * 13}px;--d:${(i % 6) * 90}ms"></i>`).join('')}</span>`;
 const on = (day, type) => S.sessions.find((s) => s.date === day && s.type === type);
 
 let toastTimer;
@@ -166,7 +197,7 @@ function sheet(html, kind = 'half', onClose = null) {
   const d = $('#sheet');
   cleanup?.();
   cleanup = onClose;
-  d.className = { half: 'half', full: 'full', light: 'full light' }[kind];
+  d.className = { half: 'half', full: 'full', joy: 'full joy' }[kind];
   d.innerHTML = kind === 'half' ? html : `<div class="in">${html}</div>`;
   if (!d.open) d.showModal();
   d.scrollTop = 0;
@@ -201,46 +232,97 @@ function moodLine() {
   const week = L.weekStats(S.sessions, now);
   if (!own.length) return 'Erste Einheit, erster Schritt.';
   if (own.at(-1).date === now) return week.done ? 'Wochenziel geschafft. Stark.' : 'Heute erledigt. Stark.';
-  if (week.done) return 'Wochenziel steht. Alles extra zählt.';
+  if (on(now, 'pause')) return 'Werd erst mal gesund.';
+  if (week.done) return week.visits ? 'Wochenziel steht. Alles extra zählt.' : 'Erhol dich, die Serie hält.';
   const away = L.daysBetween(own.at(-1).date, now);
   if (away > 7) return `${away} Tage Pause. Heute zählt.`;
-  return week.visits >= GOAL.week ? 'Diese Woche fehlt noch Boxen.' : `Noch ${GOAL.week - week.visits} Mal bis zum Wochenziel.`;
+  return week.visits >= week.target ? 'Diese Woche fehlt noch Boxen.' : `Noch ${week.target - week.visits} Mal bis zum Wochenziel.`;
 }
 
 const range = (min, max) => (min ? `${min}–${max}` : max);
 const target = (e) => `${e.setsMin ? `${e.setsMin}–` : ''}${plural(e.sets, 'Satz', 'Sätze')} × ${e.reps ? range(e.repsMin, e.reps) : 'Maximum'}${e.unit ? ' Sekunden' : ''}`;
-const faceImg = () => (S.face?.src ? `<img src="${S.face.src}" alt="">` : esc(S.profile.name[0] ?? ''));
+const faceImg = () => (pic('portrait') ? `<img class="portrait" src="${pic('portrait')}" alt="">` : S.face?.src ? `<img src="${S.face.src}" alt="">` : esc(S.profile.name[0] ?? ''));
 const hours = (min) => (min < 60 ? `${num(min)} min` : `${Math.floor(min / 60)}:${String(Math.round(min % 60)).padStart(2, '0')} h`);
 const nextName = () => S.plan.days[L.nextDay(S.plan.days, S.sessions)].name;
 
-function heroCard() {
+/** Tageskarte: was heute dran ist, mit einem Tipp erledigt. */
+function todayCard() {
+  const done = on(today(), 'kraft');
+  const day = S.plan.days.find((d) => d.name === (done?.name ?? nextName()));
+  return `<article class="now${done ? ' done' : ''}">${figure(done ? 'jubel' : 'bereit', 'who')}<p>${done ? 'Heute geschafft' : 'Heute dran'}</p><h2>${esc(done?.name ?? nextName())}</h2>${day?.note ? `<p class="sub">${esc(day.note)}</p>` : ''}
+    <button class="cta" data-do="check" aria-pressed="${!!done}">${icon(done ? 'flame' : 'check')}${done ? 'Abgehakt' : 'Abhaken'}</button></article>`;
+}
+
+/** Weg auf berg.webp vom Fuß bis zum Gipfel, in Bildpunkten von 1122 × 1402. */
+const TRAIL = [[330, 1330], [200, 1285], [95, 1235], [70, 1185], [160, 1140], [330, 1100], [600, 1060], [840, 1022], [938, 985], [880, 945], [710, 910], [530, 886], [437, 862], [530, 834], [750, 808], [915, 786], [985, 755], [925, 733], [785, 712], [685, 692], [638, 668], [705, 643], [850, 612], [948, 588], [977, 566], [930, 545], [862, 527], [829, 514], [872, 499], [925, 481], [942, 465], [910, 446], [862, 427], [843, 409], [860, 390]];
+const trailPath = TRAIL.map((p, i, all) => {
+  if (!i) return `M${p}`;
+  const [a, b, c, d] = [all[i - 2] ?? all[i - 1], all[i - 1], p, all[i + 1] ?? p];
+  return `C${b[0] + (c[0] - a[0]) / 6},${b[1] + (c[1] - a[1]) / 6} ${c[0] - (d[0] - b[0]) / 6},${c[1] - (d[1] - b[1]) / 6} ${c}`;
+}).join('');
+
+function mountain() {
   const n = L.visits(S.sessions);
   const lv = L.levelFor(n);
-  const { missing, perWeek } = L.pace(S.sessions, today());
-  return `<button class="hero" data-do="tab" data-arg="ich"><span class="lv">Level ${lv.index + 1}</span><span class="name">${lv.name}</span>
-    <span class="count"><b>${n}</b> von ${GOAL.visits} Mal im Gym</span><span class="bar"><i style="width:${Math.min(100, (n / GOAL.visits) * 100)}%"></i></span>
-    <span class="lv">${lv.next ? `Noch ${lv.missing} bis ${lv.next.name}. ${num(perWeek, 1)} pro Woche reichen für ${GOAL.visits}.` : missing ? '' : 'Jahresziel geschafft.'}</span>${meImg()}</button>`;
+  const lead = L.lead(S.sessions, today());
+  const climber = pic('klettern');
+  return `<button class="berg" data-do="tab" data-arg="ich" data-n="${n}"><span class="view"><img class="bg" src="img/berg.webp" alt="">
+    <svg viewBox="0 0 1122 1402" aria-hidden="true"><path class="way" d="${trailPath}"/><path class="gone" d="${trailPath}"/><g class="camps"></g>
+      <g class="flag" transform="translate(866 392)"><path d="M0 0V-92" stroke="#fff" stroke-width="7" stroke-linecap="round"/><path class="cloth" d="M3-90C30-104 48-76 82-90V-46C48-32 30-60 3-46Z"/></g></svg>
+    <span class="climber${climber ? '' : ' pin'}">${climber ? `<img src="${climber}" alt="">` : faceImg()}</span>
+    <span class="snow">${'<i></i>'.repeat(14)}</span>
+    <span class="txt"><small>Level ${lv.index + 1}</small><b>${lv.name}</b><span><strong>${n}</strong> von ${GOAL.visits}</span></span></span>
+    <span class="foot"><span>${lv.next ? `Noch ${lv.missing} bis ${lv.next.name}` : 'Du stehst auf dem Gipfel'}</span><span class="lead">${lead > 0 ? `${lead} Vorsprung` : lead < 0 ? `${-lead} Rückstand` : 'Genau im Plan'}</span></span></button>`;
 }
 
-/** Die vier Dinge, für die man die App öffnet. */
-function actions() {
-  const done = on(today(), 'kraft');
-  const boxed = L.weekStats(S.sessions, today()).boxed;
-  return `<div class="acts">
-    <button class="act ${done ? 'done' : 'lime'}" data-do="check" aria-pressed="${!!done}"><i>${icon('check')}</i><span><b>${done ? 'Abgehakt' : 'Training abhaken'}</b><small>${done ? `${esc(done.name)}, heute` : `Heute: ${esc(nextName())}`}</small></span></button>
-    <button class="act c0" data-do="tab" data-arg="training"><canvas data-fig="bank" aria-hidden="true"></canvas><span><b>Training einsehen</b><small>${S.plan.days.map((d) => esc(d.name)).join(' und ')}</small></span></button>
-    <button class="act c4" data-do="box"><canvas data-fig="sandsack" aria-hidden="true"></canvas><span><b>Boxen starten</b><small>${GOAL.boxMinutes} Minuten mit Gong</small></span></button>
-    <button class="act c3" data-do="tab" data-arg="boxen"><i>${icon('chart')}</i><span><b>Boxstatistik</b><small>${boxed ? 'Diese Woche geschafft' : 'Diese Woche noch offen'}</small></span></button></div>`;
+/** Setzt Lager und Figur auf den Weg. Neue Besuche klettert die Figur, sobald der Berg zu sehen ist. */
+function climb(root) {
+  const card = root.querySelector('.berg');
+  if (!card) return;
+  const way = card.querySelector('.gone');
+  const len = way.getTotalLength();
+  const share = (n) => Math.min(1, n / GOAL.visits);
+  const n = +card.dataset.n;
+  card.querySelector('.camps').innerHTML = L.LEVELS.slice(1, -1).map((l) => {
+    const p = way.getPointAtLength(len * share(l.visits));
+    const left = p.x > 640;
+    return `<circle cx="${p.x}" cy="${p.y}" r="${8 + (p.y / 1402) * 12}" class="${n >= l.visits ? 'ok' : ''}"/>${l.visits > n + 4 ? `<text x="${p.x + (left ? 30 : -30)}" y="${p.y - 22}" text-anchor="${left ? 'start' : 'end'}">${l.visits}</text>` : ''}`;
+  }).join('');
+  const who = card.querySelector('.climber');
+  way.style.strokeDasharray = len;
+  const place = (v) => {
+    const at = len * share(v);
+    const p = way.getPointAtLength(at);
+    const q = way.getPointAtLength(Math.min(len, at + 12));
+    way.style.strokeDashoffset = len - at;
+    // Weiter oben ist weiter weg: Die Figur wird kleiner.
+    who.style.cssText = `left:${(p.x / 1122) * 100}%;top:${(p.y / 1402) * 100}%;--s:${0.4 + 0.6 * (p.y / 1402)};--f:${q.x < p.x - 0.5 ? -1 : 1}`;
+  };
+  const from = Math.min(S.seen, n);
+  place(from);
+  if (from === n) return void (S.seen !== n && setKv('seen', n));
+  const eye = new IntersectionObserver(([e]) => {
+    if (!e.isIntersecting) return;
+    eye.disconnect();
+    setKv('seen', n).catch(console.error);
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return place(n);
+    who.classList.add('go');
+    const t0 = performance.now();
+    const step = (t) => {
+      const k = Math.min(1, (t - t0) / 1800);
+      place(from + (n - from) * (1 - (1 - k) ** 3));
+      if (k < 1 && who.isConnected) requestAnimationFrame(step);
+      else who.classList.remove('go');
+    };
+    requestAnimationFrame(step);
+  }, { threshold: 0.6 });
+  eye.observe(card);
 }
 
-function weekGoals() {
-  const w = L.weekStats(S.sessions, today());
-  const run = L.streak(S.sessions, today());
-  const row = (ok, label, value) => `<li class="${ok ? 'ok' : ''}"><i>${ok ? icon('check') : ''}</i>${label}<span>${value}</span></li>`;
-  return `<section class="section"><header><h2>Diese Woche</h2>${run > 1 ? `<span class="sub">${run} Wochen in Folge</span>` : ''}</header><ul class="goals">
-    ${row(w.visits >= GOAL.week, `${GOAL.week} Mal im Gym`, `${w.visits} von ${GOAL.week}`)}
-    ${row(w.boxed, `${GOAL.boxMinutes} Minuten Boxen`, `${w.boxed ? 1 : 0} von 1`)}</ul></section>`;
-}
+const shortcuts = () => `<div class="acts">
+    <button class="act" data-do="tab" data-arg="training">${figure('bank', 'pic')}<b>Training einsehen</b></button>
+    <button class="act" data-do="box">${figure('sandsack', 'pic')}<b>Boxen starten</b></button>
+    <button class="act" data-do="tab" data-arg="boxen"><span class="pic c3">${icon('chart')}</span><b>Boxstatistik</b></button></div>`;
 
 const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 function calendar() {
@@ -250,14 +332,17 @@ function calendar() {
     if (!day) return '<span></span>';
     const kraft = on(day, 'kraft');
     const box = on(day, 'boxen');
-    const what = [kraft?.name, box && 'Boxen'].filter(Boolean).join(' und ');
-    return `<button data-do="entry" data-arg="${day}" class="${[kraft && 'kraft', box && 'boxen', day === now && 'today'].filter(Boolean).join(' ')}"${day > now ? ' disabled' : ''} aria-label="${date(day, { weekday: 'long', day: 'numeric', month: 'long' })}${what ? `: ${esc(what)}` : ''}">${+day.slice(8)}</button>`;
+    const off = !kraft && !box && on(day, 'pause');
+    const what = [kraft?.name, box && 'Boxen', off && 'Ausfall'].filter(Boolean).join(' und ');
+    return `<button data-do="entry" data-arg="${day}" class="${[kraft && 'kraft', box && 'boxen', off && 'off', day === now && 'today', day > now && 'later'].filter(Boolean).join(' ')}" aria-label="${date(day, { weekday: 'long', day: 'numeric', month: 'long' })}${what ? `: ${esc(what)}` : ''}">${+day.slice(8)}${S.burn === day ? FIRE : kraft || box ? icon('flame') : ''}</button>`;
   });
-  const count = L.visits(S.sessions.filter((s) => s.date.startsWith(month)));
-  return `<section class="section"><header><h2>${date(`${month}-01`, { month: 'long', year: 'numeric' })}</h2><div class="nav"><button class="round" data-do="month" data-arg="-1" aria-label="Voriger Monat">${icon('left')}</button><button class="round" data-do="month" data-arg="1" aria-label="Nächster Monat"${month >= now.slice(0, 7) ? ' disabled' : ''}>${icon('right')}</button></div></header>
-    <div class="cal"><div class="grid names">${DAYS.map((d) => `<span>${d}</span>`).join('')}</div><div class="grid">${cells.join('')}</div>
-    <p class="legend"><span class="kraft">Training</span><span class="boxen">Boxen</span><span class="kraft boxen">Beides</span><b>${count} Mal im Gym</b></p></div>
-    <p class="sub note">Tipp auf einen Tag, um etwas nachzutragen oder zu ändern.</p></section>`;
+  const w = L.weekStats(S.sessions, now);
+  const run = L.streak(S.sessions, now);
+  const pips = Array.from({ length: Math.max(w.target, w.visits) }, (_, i) => `<i class="${i < w.visits ? 'ok' : ''}">${icon('flame')}</i>`).join('');
+  return `<section class="cal"><header><h2>${date(`${month}-01`, { month: 'long', year: 'numeric' })}</h2><div class="nav"><button class="round" data-do="month" data-arg="-1" aria-label="Voriger Monat">${icon('left')}</button><button class="round" data-do="month" data-arg="1" aria-label="Nächster Monat"${month >= GOAL.until.slice(0, 7) ? ' disabled' : ''}>${icon('right')}</button></div></header>
+    <div class="grid names">${DAYS.map((d) => `<span>${d}</span>`).join('')}</div><div class="grid">${cells.join('')}</div>
+    <p class="legend"><span class="kraft">Training</span><span class="boxen">Boxen</span><span class="off">Ausfall</span></p>
+    <div class="weekbar"><span><b>Diese Woche</b><small>${w.visits} von ${w.target}, ${w.boxed ? 'Boxen erledigt' : w.off ? 'Boxen freiwillig' : 'Boxen offen'}${run > 1 ? `, ${run} Wochen Serie` : ''}</small></span><span class="pips">${pips}<i class="box${w.boxed ? ' ok' : ''}">${icon('glove')}</i></span></div></section>`;
 }
 
 const strongest = (type) => L.attempts(S.sessions, type).reduce((x, t) => (!x || t.share >= x.share ? t : x), null);
@@ -275,11 +360,11 @@ const VIEWS = {
   heute() {
     const photoDue = !S.photos.length || L.daysBetween(S.photos.at(-1).date, today()) >= PHOTO_EVERY;
     return `<header class="hello"><div><p class="sub">Hallo ${esc(S.profile.name)}</p><h1>${moodLine()}</h1></div><button class="avatar" data-do="tab" data-arg="ich" aria-label="Dein Profil">${faceImg()}</button></header>
-      ${heroCard()}
-      ${actions()}
-      ${S.face?.selfie ? '' : '<article class="card"><h2>Neues Gesicht für deine Figuren</h2><p>Sie nutzen noch dein Spiegelfoto. Wähl ein Foto, auf dem dein Gesicht frei ist.</p><div class="pills"><button class="pill" data-do="face">Foto auswählen</button></div></article>'}
-      ${weekGoals()}
+      ${todayCard()}
       ${calendar()}
+      ${mountain()}
+      ${shortcuts()}
+      ${S.figures ? '' : '<article class="card"><h2>Deine neuen Figuren laden</h2><p>Die Datei „Level Figuren.json“ liegt in iCloud Drive. Einmal auswählen, dann machst du alle Übungen selbst vor.</p><div class="pills"><button class="pill" data-do="loadFigures">Datei auswählen</button></div></article>'}
       <section class="section"><header><h2>Kraftziele</h2></header>${Object.keys(L.CHALLENGES).map(challenge).join('')}</section>
       ${photoDue ? '<article class="card"><h2>Zeit für ein Foto</h2><p>Alle zwei Wochen reicht. Gleicher Spiegel, gleiches Licht, gleiche Pose.</p><div class="pills"><button class="pill" data-do="photo">Foto aufnehmen</button></div></article>' : ''}`;
   },
@@ -303,7 +388,7 @@ const VIEWS = {
     const tile = (color, label, value, sub) => `<div class="stat flat ${color}"><span>${label}</span><b>${value}</b><small>${sub}</small></div>`;
     const week = b.weeks.at(-1).minutes;
     return `<header class="hello"><h1>Boxen</h1><button class="link" data-do="testBell">Ton testen</button></header>
-      <article class="boxcard"><h2>${GOAL.boxMinutes} Minuten</h2><p>Am Ende kommt der Gong.</p><button class="cta" data-do="box">Boxen starten</button><canvas data-fig="sandsack" aria-hidden="true"></canvas></article>
+      <article class="boxcard${pic('sandsack') ? ' pic' : ''}"><h2>${GOAL.boxMinutes} Minuten</h2><p>Am Ende kommt der Gong.</p><button class="cta" data-do="box">Boxen starten</button>${figure('sandsack', 'who', true)}</article>
       <div class="stats">
         ${tile('c2', 'Diese Woche', L.weekStats(S.sessions, today()).boxed ? 'Geschafft' : 'Offen', week ? hours(week) : `Ziel: 1 Mal ${GOAL.boxMinutes} Minuten`)}
         ${tile('c1', 'Wochen in Folge', num(b.streak), 'mit 30 Minuten')}
@@ -341,8 +426,9 @@ const VIEWS = {
     return `<header class="hello"><div><h1>${esc(x.name)}</h1><p class="sub">${num(x.alter)} Jahre, ${num(x.cm / 100, 2)} m, ${S.weights.length ? `${num(S.weights.at(-1).kg, 1)} kg` : 'noch kein Gewicht'}</p></div><button class="avatar" data-do="face" aria-label="Gesicht für die Übungen ändern">${faceImg()}</button></header>
       <h2 style="margin-bottom:12px">Ziele für 2027</h2><ul class="goals">
         ${goal(n >= GOAL.visits, `${GOAL.visits} Mal ins Gym`, n)}
+        ${goal(L.weekStats(S.sessions, today()).done, `Jede Woche ${GOAL.week} Mal`, plural(L.streak(S.sessions, today()), 'Woche', 'Wochen'))}
         ${goal(false, `Jede Woche ${GOAL.boxMinutes} Minuten Boxen`, plural(L.boxStats(S.sessions, today()).streak, 'Woche', 'Wochen'))}
-        ${Object.keys(L.CHALLENGES).map((t) => goal(strongest(t)?.done, L.CHALLENGES[t].title, strongest(t)?.done ? 'Geschafft' : 'Offen')).join('')}</ul>
+        ${Object.keys(L.CHALLENGES).map((t) => goal(strongest(t)?.done, L.CHALLENGES[t].title, strongest(t)?.done ? 'Geschafft' : 'Offen')).join('')}</ul><p class="sub note">3 Mal pro Woche sind 156 Besuche. ${GOAL.pauses} Ausfälle durch Krankheit oder Urlaub sind schon abgezogen, davon eingetragen: ${L.pauses(S.sessions).length}.</p>
       <section class="section"><header><h2>Deine Level</h2></header><ol class="ladder">${L.LEVELS.map((l, i) =>
         i === lv.index
           ? `<li class="cur" aria-current="step"><div><span>Level ${i + 1}</span><b>${l.name}</b><p>${l.line}</p></div>${meImg('')}</li>`
@@ -350,6 +436,7 @@ const VIEWS = {
       ).join('')}</ol></section>
       <section class="section"><header><h2>Einstellungen</h2></header><div class="card"><ul class="list">
         <li><button data-do="profile"><span>Profil<small>Name, Alter, Größe</small></span></button></li>
+        <li><button data-do="loadFigures"><span>Figuren laden<small>${S.figures ? `${Object.keys(S.figures).length} Bilder geladen` : 'Datei „Level Figuren.json“ aus iCloud Drive'}</small></span></button></li>
         <li><button data-do="face"><span>Gesicht für die Übungen<small>${S.face?.selfie ? 'Aus deinem Selfie' : S.face?.src ? 'Aus deinem Spiegelfoto' : 'Noch keins'}</small></span></button></li>
         <li><button data-do="key"><span>Claude-Einschätzung<small>${S.key ? 'Eingerichtet' : 'Noch nicht eingerichtet'}</small></span></button></li>
         <li><button data-do="backup"><span>Sicherung erstellen<small>${S.backup ? `Zuletzt am ${date(S.backup)}` : 'Noch keine. Deine Daten liegen nur auf diesem Gerät.'}</small></span></button></li>
@@ -439,6 +526,16 @@ function render() {
   const done = !!on(today(), 'kraft');
   tabs.innerHTML = `${tab('heute', 'home', 'Heute')}${tab('training', 'dumbbell', 'Training')}<button class="main" data-do="check" aria-pressed="${done}" aria-label="Training heute abhaken">${icon('check')}</button>${tab('boxen', 'bolt', 'Boxen')}${tab('erfolge', 'chart', 'Erfolge')}`;
   paint(v);
+  climb(v);
+  if (S.burn) {
+    // Einmal auflodern, danach bleibt die kleine Flamme.
+    setTimeout(() => {
+      S.burn = null;
+      const fire = v.querySelector('.fire');
+      if (fire) fire.outerHTML = icon('flame');
+      if (S.month === today().slice(0, 7)) S.month = null;
+    }, 2600);
+  }
 }
 
 /* ---------- Start ---------- */
@@ -527,8 +624,12 @@ async function camera(facing = 'environment') {
 
 /* ---------- Geschafft ---------- */
 
-const doneSheet = (title, text, action = 'close', onClose = null) =>
-  sheet(`<div class="done">${meImg('shape')}<div class="content"><h1>${title}</h1><p>${text}</p><div class="pills"><button class="pill lime" data-do="${action}">Fertig</button></div></div></div>`, 'full', onClose);
+const CONFETTI = `<span class="confetti" aria-hidden="true">${'<i></i>'.repeat(28)}</span>`;
+/** Feiert mit dem Jubelbild, ohne geladene Figuren mit dem Fortschrittsfoto auf Schwarz. */
+function doneSheet(title, text, action = 'close', onClose = null) {
+  const joy = pic('jubel');
+  sheet(`<div class="done">${CONFETTI}${joy ? `<img class="shape" src="${joy}" alt="">` : meImg('shape')}<div class="content"><h1>${title}</h1><p>${text}</p><div class="pills"><button class="pill lime" data-do="${action}">Fertig</button></div></div></div>`, joy ? 'joy' : 'full', onClose);
+}
 const levelUp = (lv, onClose = null) => doneSheet(`<small>Level ${lv.index + 1}</small><b>${lv.name}</b>`, `${lv.line} ${L.visits(S.sessions)} von ${GOAL.visits} Besuchen.`, 'close', onClose);
 
 /* ---------- Boxtimer ---------- */
@@ -584,7 +685,7 @@ function boxTimer() {
     $('#sheet .hint').textContent = audio?.state === 'running' ? 'Der Bildschirm bleibt an. Nicht sperren, sonst kommt der Gong erst beim Entsperren.' : 'Tipp einmal auf den Bildschirm, damit der Gong klingt.';
   };
   sheet(
-    `<div class="clock"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46"/><circle cx="50" cy="50" r="46" stroke-dasharray="${round}"/></svg><div><canvas data-fig="sandsack" data-live aria-hidden="true"></canvas><b role="timer"></b></div></div>
+    `<div class="clock"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46"/><circle cx="50" cy="50" r="46" stroke-dasharray="${round}"/></svg><div>${figure('sandsack', 'who', true)}<b role="timer"></b></div></div>
     <p class="hint"></p><div class="pills two"><button class="pill ghost" data-do="boxToggle">${S.boxRun.since ? 'Anhalten' : 'Weiter'}</button><button class="pill lime" data-do="boxStop">Beenden</button></div>`,
     'full',
     () => {
@@ -612,6 +713,7 @@ async function boxDone(minutes) {
   cleanup?.();
   cleanup = null;
   if (audio && full) finalBell(4);
+  ignite(day);
   const before = level().index;
   const old = on(day, 'boxen');
   await save('sessions', { id: old?.id ?? crypto.randomUUID(), at: old?.at ?? Date.now(), type: 'boxen', name: 'Boxen', date: day, minutes: minutes + (old?.minutes ?? 0) });
@@ -642,9 +744,12 @@ const A = {
       render();
       return toast('Haken entfernt.');
     }
+    S.tab = 'heute';
+    ignite(today());
     if (done) await save('sessions', { ...done, name });
     else await log({ type: 'kraft', name: name ?? nextName(), date: today() }, `${name ?? nextName()} abgehakt.`);
     render();
+    scrollTo({ top: 0, behavior: 'smooth' });
   },
   month(n) {
     S.month = L.addMonths(S.month ?? today().slice(0, 7), +n);
@@ -656,17 +761,34 @@ const A = {
     const box = on(day, 'boxen');
     const names = [...new Set([...S.plan.days.map((d) => d.name), kraft?.name].filter(Boolean))];
     const row = (label, active, arg) => `<li><button data-do="mark" data-arg="${esc(arg)}" aria-pressed="${!!active}">${esc(label)}<i>${active ? icon('check') : ''}</i></button></li>`;
-    sheet(`${head(date(day, { weekday: 'long', day: 'numeric', month: 'long' }))}<ul class="marks">${names.map((n) => row(n, kraft?.name === n, n)).join('')}${row(box ? `Boxen, ${plural(box.minutes, 'Minute', 'Minuten')}` : `Boxen, ${GOAL.boxMinutes} Minuten`, box, '')}</ul>`);
+    const off = on(day, 'pause');
+    const later = day > today();
+    sheet(`${head(date(day, { weekday: 'long', day: 'numeric', month: 'long' }))}${off ? figure('krank', 'stage c3') : ''}<ul class="marks">${later ? '' : names.map((n) => row(n, kraft?.name === n, n)).join('') + row(box ? `Boxen, ${plural(box.minutes, 'Minute', 'Minuten')}` : `Boxen, ${GOAL.boxMinutes} Minuten`, box, ':boxen')}${row(`Ausfall: krank, Urlaub (${L.pauses(S.sessions).length} von ${GOAL.pauses})`, off, ':pause')}</ul>`);
   },
-  /** Kalendertag umschalten. Leerer Name steht für Boxen. */
+  /** Kalendertag umschalten: Name eines Trainings, ':boxen' oder ':pause'. */
   async mark(name) {
     const day = S.entry;
-    const old = on(day, name ? 'kraft' : 'boxen');
+    const type = { ':boxen': 'boxen', ':pause': 'pause' }[name] ?? 'kraft';
+    const old = on(day, type);
     const before = level().index;
-    if (old && (!name || old.name === name)) await unlog(old);
+    if (type !== 'pause' && old?.name !== name) ignite(day);
+    if (old && (type !== 'kraft' || old.name === name)) await unlog(old);
     else if (old) await save('sessions', { ...old, name });
-    else await log(name ? { type: 'kraft', name, date: day } : { type: 'boxen', name: 'Boxen', date: day, minutes: GOAL.boxMinutes });
-    if (level().index <= before) A.entry(day);
+    else if (type === 'pause') await save('sessions', { id: crypto.randomUUID(), at: Date.now(), type, name: 'Ausfall', date: day });
+    else await log(type === 'kraft' ? { type, name, date: day } : { type, name: 'Boxen', date: day, minutes: GOAL.boxMinutes });
+    if (type === 'boxen' && old) S.burn = null;
+    if (level().index > before) return;
+    // Eingetragenes gleich im Kalender zeigen, Entferntes und Ausfall im Blatt lassen.
+    if (S.burn === day) closeSheet();
+    else A.entry(day);
+  },
+  async loadFigures() {
+    const file = await pickFile('#restore');
+    const data = JSON.parse(await file.text());
+    if (data.app !== 'level-figuren') throw new Error('Das ist nicht die Datei „Level Figuren.json“.');
+    const n = await addFigures(data.figures);
+    render();
+    toast(`${n} Bilder geladen.`);
   },
   exercise(name) {
     const e = S.plan.days.flatMap((d) => d.exercises).find((x) => x.name === name);
@@ -953,6 +1075,7 @@ document.addEventListener('input', (e) => {
     $('#plan-info').textContent = days.length ? `Erkannt: ${days.map((d) => `${d.name} (${plural(d.exercises.length, 'Übung', 'Übungen')})`).join(', ')}` : '';
   }
 });
+addEventListener('hashchange', () => run(() => imagesFromLink().then(render)));
 $('#sheet').addEventListener('cancel', (e) => {
   e.preventDefault();
   if (!S.boxRun) closeSheet();
@@ -964,9 +1087,14 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && S.profile && !$('#sheet').open) render();
 });
 
-/** Übernimmt ein Gesicht aus dem Link (#face=…&skin=r,g,b), damit das Foto nicht ins öffentliche Repo muss. */
-async function faceFromLink() {
+/** Übernimmt Gesicht (#face=…&skin=r,g,b) oder Figuren (#fig={…}) aus dem Link, damit Bilder nicht ins öffentliche Repo müssen. */
+async function imagesFromLink() {
   const q = new URLSearchParams(location.hash.slice(1));
+  if (q.has('fig')) {
+    await addFigures(JSON.parse(q.get('fig')));
+    q.delete('fig');
+    history.replaceState(null, '', `#${q}`);
+  }
   const src = q.get('face') ?? '';
   const skin = (q.get('skin') ?? '').split(',').map(Number);
   // Landet als Bildquelle im HTML, deshalb nur echte Bilddaten zulassen.
@@ -978,7 +1106,7 @@ async function faceFromLink() {
 }
 
 await loadState();
-await faceFromLink();
+await imagesFromLink().catch(fail);
 await loadLook();
 render();
 ensureFace().catch(console.error);

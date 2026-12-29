@@ -35,7 +35,7 @@ const toDataUrl = (blob) =>
     r.readAsDataURL(blob);
   });
 
-function fromDataUrl(url) {
+export function fromDataUrl(url) {
   const [head, body] = url.split(',');
   return new Blob([Uint8Array.from(atob(body), (c) => c.charCodeAt(0))], { type: head.slice(5, head.indexOf(';')) });
 }

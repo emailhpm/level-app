@@ -1,7 +1,7 @@
 // Reine Rechenlogik ohne DOM und Speicher. Stände werden immer aus den Einträgen abgeleitet, nie gespeichert.
 
-/** Die Ziele für 2027. */
-export const GOAL = { visits: 100, until: '2027-12-31', week: 2, boxMinutes: 30 };
+/** Die Ziele für 2027: 3 Mal pro Woche, davon einmal Boxen. Von 156 möglichen Besuchen sind 20 Ausfälle eingeplant. */
+export const GOAL = { from: '2027-01-01', until: '2027-12-31', week: 3, pauses: 20, visits: 52 * 3 - 20, boxMinutes: 30 };
 
 /** Kraftziele. `each`: Wiederholungen in jedem Satz, `total`: Summe über alle Sätze, `start`: Stand beim Festlegen. */
 export const CHALLENGES = {
@@ -9,17 +9,17 @@ export const CHALLENGES = {
   situp: { name: 'Sit-ups', title: '150 Sit-ups', sets: 4, total: 150, start: 100 },
 };
 
-/** Level nach Gym-Besuchen. Das letzte Level ist das Jahresziel. */
+/** Level nach Gym-Besuchen, die Lager am Berg. Das letzte ist der Gipfel. */
 export const LEVELS = [
   { name: 'Lappen', visits: 0, line: 'Hier fängt jeder an.' },
   { name: 'Frischling', visits: 3, line: 'Die Matte kennt deinen Namen.' },
-  { name: 'Dranbleiber', visits: 8, line: 'Ausreden sind ausverkauft.' },
-  { name: 'Stammgast', visits: 15, line: 'Am Empfang nickt man dir zu.' },
-  { name: 'Sparringspartner', visits: 25, line: 'Der Sandsack hat Respekt.' },
-  { name: 'Kante', visits: 37, line: 'T-Shirts sitzen plötzlich anders.' },
-  { name: 'Maschine', visits: 50, line: 'Läuft auch bei Regen.' },
-  { name: 'Tier', visits: 65, line: 'Andere fragen dich nach Tipps.' },
-  { name: 'Champion', visits: 82, line: 'Gürtel verdient.' },
+  { name: 'Dranbleiber', visits: 10, line: 'Ausreden sind ausverkauft.' },
+  { name: 'Stammgast', visits: 20, line: 'Am Empfang nickt man dir zu.' },
+  { name: 'Sparringspartner', visits: 34, line: 'Der Sandsack hat Respekt.' },
+  { name: 'Kante', visits: 50, line: 'T-Shirts sitzen plötzlich anders.' },
+  { name: 'Maschine', visits: 66, line: 'Läuft auch bei Regen.' },
+  { name: 'Tier', visits: 84, line: 'Andere fragen dich nach Tipps.' },
+  { name: 'Champion', visits: 100, line: 'Gürtel verdient.' },
   { name: 'Legende', visits: GOAL.visits, line: 'Der Lappen ist Geschichte.' },
 ];
 
@@ -51,20 +51,28 @@ export function levelFor(n) {
   return { index: i, ...LEVELS[i], next, missing: next ? next.visits - n : 0 };
 }
 
-/** Was bis zum Zieldatum noch fehlt und wie viele Besuche pro Woche das im Schnitt sind. */
-export function pace(sessions, today) {
-  const missing = Math.max(0, GOAL.visits - visits(sessions));
-  const weeks = Math.max(1, (daysBetween(today, GOAL.until) + 1) / 7);
-  return { missing, perWeek: missing / weeks };
+/** Vorsprung in Besuchen gegenüber einem gleichmäßigen Tempo übers Jahr, negativ heißt Rückstand. */
+export function lead(sessions, today) {
+  const share = daysBetween(GOAL.from, today) / (daysBetween(GOAL.from, GOAL.until) + 1);
+  return visits(sessions) - Math.round(GOAL.visits * Math.min(1, Math.max(0, share)));
 }
 
+/** Tage mit eingetragenem Ausfall, an denen nicht doch trainiert wurde. */
+export function pauses(sessions) {
+  const active = new Set(sessions.filter(isVisit).map((s) => s.date));
+  return sessions.filter((s) => s.type === 'pause' && !active.has(s.date));
+}
+
+/** Wochenstand. Jeder Ausfalltag senkt das Wochenziel um einen Besuch und erlässt das Boxen. */
 export function weekStats(sessions, day) {
   const start = weekOf(day);
   const end = addDays(start, 6);
-  const own = sessions.filter((s) => isVisit(s) && s.date >= start && s.date <= end);
-  const count = new Set(own.map((s) => s.date)).size;
+  const own = sessions.filter((s) => s.date >= start && s.date <= end);
+  const count = new Set(own.filter(isVisit).map((s) => s.date)).size;
+  const off = pauses(own).length;
   const boxed = own.some(isFullBox);
-  return { visits: count, boxed, done: count >= GOAL.week && boxed };
+  const target = Math.max(0, GOAL.week - off);
+  return { visits: count, target, off, boxed, done: count >= target && (boxed || off > 0) };
 }
 
 /** Wochen in Folge, die `ok` erfüllen. Die laufende Woche zählt mit, bricht die Serie aber nicht. */
