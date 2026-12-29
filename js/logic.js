@@ -117,33 +117,62 @@ export function streak(sessions, today) {
 export const volume = (s) => s.exercises.reduce((a, ex) => a + ex.sets.reduce((b, x) => b + (ex.unit ? 0 : x.kg * x.reps), 0), 0);
 export const reps = (s) => s.exercises.reduce((a, ex) => a + ex.sets.reduce((b, x) => b + (ex.unit ? 0 : x.reps), 0), 0);
 
-/* Trainingsplan als Text: „Name:“ beginnt ein Training, jede weitere Zeile ist eine Übung wie „Bankdrücken 3x8 60“. */
-const EXERCISE = /^(.+?)[\s:,–-]*\b(\d{1,2})\s*(?:x|×|\*|sätze(?:\s*(?:à|a|x|mit))?)\s*(\d{1,3})(?:\s*[-–]\s*(\d{1,3}))?\s*(s|sek|sekunden)?(?![a-zäöü])(?:\D*?(\d{1,3}(?:[.,]\d+)?))?/i;
+/* Trainingsplan als Text: „Name (Zusatz):“ beginnt ein Training, „Aufwärmen: …“ gehört dazu, jede weitere Zeile ist
+   eine Übung wie „Bankdrücken (Maschine) 4x6-10 60“. Sätze und Wiederholungen dürfen Bereiche sein, „max“ heißt bis zum Maximum. */
+const EXERCISE = /^(.+?)[\s:,–-]*\b(?:(\d{1,2})\s*[-–]\s*)?(\d{1,2})\s*(?:x|×|\*|sätze(?:\s*(?:à|a|x|mit))?)\s*(?:max\w*|(\d{1,3})(?:\s*[-–]\s*(\d{1,3}))?)\s*(s|sek|sekunden)?(?![a-zäöü])(?:\D*?(\d{1,3}(?:[.,]\d+)?))?/i;
+const WARMUP = /^(?:warm-?\s?up|aufwärmen)\s*:\s*(.+)$/i;
+
+function label(text) {
+  const m = /^(.+?)\s*\(([^)]+)\)$/.exec(text.trim());
+  return m ? { name: m[1], note: m[2].trim() } : { name: text.trim() };
+}
 
 export function parsePlan(text) {
   const plan = [];
+  let warmup;
   for (const raw of text.split('\n')) {
     const line = raw.replace(/^[\s•*\-–#]+/, '').trim();
     if (!line) continue;
-    const m = EXERCISE.exec(line);
-    if (!m && (/:$/.test(line) || /^\s*#/.test(raw) || /^(tag|day)\s*\d/i.test(line))) {
-      plan.push({ name: line.replace(/:$/, '').trim(), exercises: [] });
+    const warm = WARMUP.exec(line)?.[1];
+    if (warm) {
+      // Vor dem ersten Training notiert, gilt es für alle.
+      if (plan.length) plan.at(-1).warmup = warm;
+      else warmup = warm;
       continue;
     }
-    if (!plan.length) plan.push({ name: 'Training', exercises: [] });
-    plan.at(-1).exercises.push(
-      m
-        ? { name: m[1].trim(), sets: +m[2], reps: +(m[4] ?? m[3]), unit: m[5] ? 's' : '', kg: m[6] ? +m[6].replace(',', '.') : null }
-        : { name: line, sets: 3, reps: 10, unit: '', kg: null },
-    );
+    const m = EXERCISE.exec(line);
+    if (!m && (/:$/.test(line) || /^\s*#/.test(raw) || /^(tag|day)\s*\d/i.test(line))) {
+      plan.push({ ...label(line.replace(/:$/, '')), ...(warmup && { warmup }), exercises: [] });
+      continue;
+    }
+    if (!plan.length) plan.push({ name: 'Training', ...(warmup && { warmup }), exercises: [] });
+    if (!m) {
+      plan.at(-1).exercises.push({ ...label(line), sets: 3, reps: 10, unit: '', kg: null });
+      continue;
+    }
+    const [, name, setsMin, sets, from, to, unit, kg] = m;
+    plan.at(-1).exercises.push({
+      ...label(name),
+      ...(setsMin && { setsMin: +setsMin }),
+      sets: +sets,
+      ...(to && { repsMin: +from }),
+      reps: from ? +(to ?? from) : null,
+      unit: unit ? 's' : '',
+      kg: kg ? +kg.replace(',', '.') : null,
+    });
   }
   return plan.filter((d) => d.exercises.length);
 }
 
-export const formatPlan = (plan) =>
-  plan
-    .map((d) => [`${d.name}:`, ...d.exercises.map((e) => `${e.name} ${e.sets}x${e.reps}${e.unit}${e.kg ? ` ${String(e.kg).replace('.', ',')} kg` : ''}`)].join('\n'))
-    .join('\n\n');
+export function formatPlan(plan) {
+  const named = (x) => (x.note ? `${x.name} (${x.note})` : x.name);
+  const range = (min, max) => (min ? `${min}-${max}` : max);
+  const row = (e) => `${named(e)} ${range(e.setsMin, e.sets)}x${e.reps ? range(e.repsMin, e.reps) : 'max'}${e.unit}${e.kg ? ` ${String(e.kg).replace('.', ',')} kg` : ''}`;
+  return plan.map((d) => [`${named(d)}:`, ...(d.warmup ? [`Aufwärmen: ${d.warmup}`] : []), ...d.exercises.map(row)].join('\n')).join('\n\n');
+}
+
+/** Steigerungsregel: Waren zuletzt alle geplanten Sätze am oberen Ende des Bereichs, ist mehr Gewicht dran. */
+export const canAddWeight = (e, last) => !!(e.reps && last && last.length >= (e.setsMin ?? e.sets) && last.every((s) => s.kg > 0 && s.reps >= e.reps));
 
 /** Nächstes Training in der Rotation nach der letzten Krafteinheit, die im Plan steht. */
 export function nextDay(plan, sessions) {

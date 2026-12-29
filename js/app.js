@@ -1,22 +1,29 @@
 import * as L from './logic.js';
 import * as db from './db.js';
-import { POSES, poseFor, draw, animate } from './figure.js';
+import { POSES, poseFor, isCompound, draw, animate } from './figure.js';
 
-const STARTER = `Ganzkörper A:
-Kniebeuge 3x8
-Bankdrücken 3x8
-Rudern am Kabel 3x10
-Schulterdrücken 3x10
-Bizepscurls 3x12
-Plank 3x45s
+const PLAN = `Push (Brust, Schultern, Trizeps, Bauch):
+Aufwärmen: 5 Minuten joggen, dann mobilisieren
+Bankdrücken (Maschine oder Langhantel) 4x6-10
+Schrägbankdrücken (Kurzhanteln) 3x8-12
+Liegestütze 3xmax
+Schulterdrücken (Maschine oder Kurzhanteln) 3x8-12
+Seitheben 4x12-15
+Trizepsdrücken (Kabel) 3x10-12
+Crunches (Maschine oder Kabel) 3x12-15
+Plank 2-3x30-60s
 
-Ganzkörper B:
-Kreuzheben 3x6
-Klimmzüge 3x6
-Schrägbankdrücken 3x10
-Beinpresse 3x12
-Trizepsdrücken 3x12
-Seitheben 3x15`;
+Pull (Rücken, hintere Schulter, Bizeps, Beine):
+Aufwärmen: 5 Minuten joggen, dann mobilisieren
+Latzug 4x8-12
+Rudern (Maschine) 3x8-12
+Kabelrudern (sitzend) 3x10-12
+Reverse Flys (Maschine) 3x12-15
+Bizepscurls (Kurzhanteln oder SZ-Stange) 3x8-12
+Beinpresse 4x10-15
+Beinbeuger (sitzend oder liegend) 3x10-12`;
+/** Pausen aus dem Plan in Sekunden, [ab, bis]. */
+const REST = { compound: [75, 90], isolation: [45, 60] };
 const PHOTO_EVERY = 14;
 const WEIGHT_EVERY = 7;
 
@@ -61,7 +68,7 @@ const KV = ['profile', 'goal', 'plan', 'draft', 'key', 'snooze', 'box', 'backup'
 async function loadState() {
   for (const k of KV) S[k] = await db.get(k);
   for (const n of ['sessions', 'weights', 'photos']) S[n] = (await db.all(n)).sort(byTime);
-  S.plan ??= { days: L.parsePlan(STARTER), own: false };
+  S.plan ??= { days: L.parsePlan(PLAN) };
 }
 const setKv = (k, v) => {
   S[k] = v;
@@ -81,6 +88,10 @@ function url(photo, kind = 'blob') {
 const me = () => S.photos.findLast((p) => p.cutout);
 const meImg = (cls = 'me') => (me() ? `<img class="${cls}" src="${url(me(), 'cutout')}" alt="">` : '');
 const setText = (s, unit) => `${s.kg ? `${num(s.kg, 2)} kg × ` : ''}${s.reps}${unit ? ' Sek.' : ''}`;
+
+/** Gleiches Gewicht in allen Sätzen steht nur einmal da: „60 kg × 10, 10, 8“. */
+const setsText = (sets, unit) =>
+  sets[0].kg && sets.every((s) => s.kg === sets[0].kg) ? `${num(sets[0].kg, 2)} kg × ${sets.map((s) => s.reps).join(', ')}${unit ? ' Sek.' : ''}` : sets.map((s) => setText(s, unit)).join(', ');
 
 /* ---------- Übungsfiguren ---------- */
 
@@ -105,6 +116,9 @@ async function ensureFace() {
   if (S.profile && !$('#sheet').open) render();
 }
 
+/** Name samt Zusatz: „Rudern (Maschine)“ sieht anders aus als „Rudern“. */
+const full = (e) => (e.note ? `${e.name} ${e.note}` : e.name);
+const restFor = (e) => REST[isCompound(poseFor(full(e))) ? 'compound' : 'isolation'];
 const fig = (name, i, cls = 'thumb', live = false) => `<canvas class="${cls} c${i % 5}" data-fig="${poseFor(name)}"${live ? ' data-live' : ''} aria-hidden="true"></canvas>`;
 const running = new WeakMap();
 function paintOne(c) {
@@ -204,7 +218,8 @@ function weekRow() {
 }
 
 const setCount = (d) => d.exercises.reduce((a, e) => a + e.sets, 0);
-const target = (e) => `${plural(e.sets, 'Satz', 'Sätze')} × ${e.reps}${e.unit ? ' Sekunden' : ''}`;
+const range = (min, max) => (min ? `${min}–${max}` : max);
+const target = (e) => `${e.setsMin ? `${e.setsMin}–` : ''}${plural(e.sets, 'Satz', 'Sätze')} × ${e.reps ? range(e.repsMin, e.reps) : 'Maximum'}${e.unit ? ' Sekunden' : ''}`;
 const boxCfg = () => S.box ?? { rounds: 6, work: 180, rest: 60 };
 const minutes = (sec) => `${num(sec / 60, 2)} ${sec === 60 ? 'Minute' : 'Minuten'}`;
 const boxCard = () => `<article class="boxcard"><h2>Sandsack</h2><p>${plural(boxCfg().rounds, 'Runde', 'Runden')} zu je ${minutes(boxCfg().work)}</p>
@@ -216,7 +231,7 @@ function heroCard() {
   if (d) return `<article class="hero"><h2>${esc(d.name)}</h2><div class="meta"><span>${icon('clock')}Läuft seit ${new Date(d.startedAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr</span></div><button class="cta" data-do="resume">Weiter trainieren</button>${meImg()}</article>`;
   const i = L.nextDay(S.plan.days, S.sessions);
   const day = S.plan.days[i];
-  return `<article class="hero"><h2>${esc(day.name)}</h2><div class="meta"><span>${icon('dumbbell')}${plural(day.exercises.length, 'Übung', 'Übungen')}</span><span>${icon('check')}${plural(setCount(day), 'Satz', 'Sätze')}</span></div><button class="cta" data-do="start" data-arg="${i}">Training starten</button>${meImg()}</article>`;
+  return `<article class="hero"><h2>${esc(day.name)}</h2>${day.note ? `<p>${esc(day.note)}</p>` : ''}<div class="meta"><span>${icon('dumbbell')}${plural(day.exercises.length, 'Übung', 'Übungen')}</span><span>${icon('check')}${plural(setCount(day), 'Satz', 'Sätze')}</span></div><button class="cta" data-do="start" data-arg="${i}">Training starten</button>${meImg()}</article>`;
 }
 
 function levelBand() {
@@ -247,7 +262,7 @@ const VIEWS = {
       <p class="note sub">${w.kraft} von ${L.WEEK_GOAL} Trainings diese Woche${run > 1 ? `, ${run} Wochen in Folge geschafft` : ''}</p>
       <section class="section"><header><h2>Deine Übungen</h2><button class="link" data-do="tab" data-arg="training">Alle ansehen</button></header>
         <div class="chips">${S.plan.days.map((d, i) => `<button data-do="day" data-arg="${i}" aria-pressed="${i === sel}">${esc(d.name)}</button>`).join('')}</div>
-        <div class="tiles">${S.plan.days[sel].exercises.map((e, i) => `<button class="tile" data-do="exercise" data-arg="${esc(e.name)}">${fig(e.name, i, '')}<span>${esc(e.name)}</span></button>`).join('')}</div></section>
+        <div class="tiles">${S.plan.days[sel].exercises.map((e, i) => `<button class="tile" data-do="exercise" data-arg="${esc(e.name)}">${fig(full(e), i, '')}<span>${esc(e.name)}</span></button>`).join('')}</div></section>
       ${boxCard()}
       ${
         !S.goal && S.snooze !== today()
@@ -261,11 +276,10 @@ const VIEWS = {
   training() {
     const next = L.nextDay(S.plan.days, S.sessions);
     return `<header class="hello"><h1>Training</h1><button class="link" data-do="plan">Plan bearbeiten</button></header>
-      ${S.plan.own ? '' : '<article class="card" style="margin:0 0 24px"><h2>Das ist nur ein Startplan</h2><p>Dein eigener Plan fehlt noch. Kopier ihn hier rein, eine Übung pro Zeile. Die Bilder kommen von allein.</p><div class="pills"><button class="pill" data-do="plan">Meinen Plan eintragen</button></div></article>'}
       ${S.plan.days
         .map(
-          (d, i) => `<section class="day"><header><div><h2>${esc(d.name)}</h2>${i === next ? '<p class="sub">Als Nächstes dran</p>' : ''}</div><button class="cta" data-do="start" data-arg="${i}">Starten</button></header>
-          <ul class="plan">${d.exercises.map((e, k) => `<li><button data-do="exercise" data-arg="${esc(e.name)}">${fig(e.name, k + i)}<span><b>${esc(e.name)}</b><span>${target(e)}</span></span></button></li>`).join('')}</ul></section>`,
+          (d, i) => `<section class="day"><header><div><h2>${esc(d.name)}${i === next ? ' <mark>Als Nächstes</mark>' : ''}</h2>${d.note ? `<p class="sub">${esc(d.note)}</p>` : ''}</div><button class="cta" data-do="start" data-arg="${i}">Starten</button></header>
+          <ul class="plan">${d.exercises.map((e, k) => `<li><button data-do="exercise" data-arg="${esc(e.name)}">${fig(full(e), k + i)}<span><b>${esc(e.name)}</b>${e.note ? `<small>${esc(e.note)}</small>` : ''}<span>${target(e)}</span></span></button></li>`).join('')}</ul></section>`,
         )
         .join('')}
       <div style="margin-top:32px">${boxCard()}</div>
@@ -507,22 +521,27 @@ function workout() {
   const d = S.draft;
   const setRow = (ex, i, s, k) => `<div class="set" data-ex="${i}" data-set="${k}"><span>${k + 1}</span>
     <label><input inputmode="decimal" data-f="kg" value="${s.kg === null ? '' : String(s.kg).replace('.', ',')}" placeholder="0" aria-label="Gewicht in kg, Satz ${k + 1}"><span>kg</span></label>
-    <label><input inputmode="numeric" data-f="reps" value="${s.reps ?? ''}" aria-label="${ex.unit ? 'Sekunden' : 'Wiederholungen'}, Satz ${k + 1}"><span>${ex.unit ? 'Sek.' : 'Wdh.'}</span></label>
+    <label><input inputmode="numeric" data-f="reps" value="${s.reps ?? ''}" placeholder="max" aria-label="${ex.unit ? 'Sekunden' : 'Wiederholungen'}, Satz ${k + 1}"><span>${ex.unit ? 'Sek.' : 'Wdh.'}</span></label>
     <button class="tick" data-do="tick" aria-pressed="${s.done}" aria-label="Satz ${k + 1} erledigt">${icon('check')}</button></div>`;
   const lastText = (ex) => {
     const l = L.lastSets(S.sessions, ex.name);
-    return l ? `Zuletzt ${l.map((s) => setText(s, ex.unit)).join(', ')}` : 'Zum ersten Mal dabei';
+    return l ? `Zuletzt ${setsText(l, ex.unit)}` : 'Zum ersten Mal dabei';
   };
   const current = () => d.exercises.findIndex((ex) => ex.sets.some((s) => !s.done));
   const timer = setInterval(() => {
     const el = $('#sheet .rest');
-    if (el && d.lastTick) el.textContent = `Pause ${mmss((Date.now() - d.lastTick) / 1000)}`;
+    if (!el || !d.lastTick) return;
+    const sec = (Date.now() - d.lastTick) / 1000;
+    const [from, to] = restFor(d.exercises[d.lastEx ?? 0]);
+    el.innerHTML = `<b>${mmss(sec)}</b><small>${sec < from ? `Pause bis ${mmss(to)}` : 'Nächster Satz'}</small>`;
+    el.classList.toggle('go', sec >= from);
   }, 500);
   sheet(
     `${head(esc(d.name))}
-    ${d.exercises.map((ex, i) => `<section class="ex"><button class="top" data-do="showMove" aria-label="${esc(ex.name)}, Bewegung zeigen">${fig(ex.name, i, 'thumb', i === current())}<span><h2>${esc(ex.name)}</h2><span class="last">${lastText(ex)}</span></span></button>${ex.sets.map((s, k) => setRow(ex, i, s, k)).join('')}<button class="link" data-do="addSet" data-arg="${i}">Satz hinzufügen</button></section>`).join('')}
+    ${d.warmup ? `<section class="ex warm">${fig('Laufen', 3)}<span><h2>Aufwärmen</h2><span class="last">${esc(d.warmup)}</span></span></section>` : ''}
+    ${d.exercises.map((ex, i) => `<section class="ex"><button class="top" data-do="showMove" aria-label="${esc(ex.name)}, Bewegung zeigen">${fig(full(ex), i, 'thumb', i === current())}<span><h2>${esc(ex.name)}</h2>${ex.goal ? `<span class="goal">${ex.goal}</span>` : ''}<span class="last">${lastText(ex)}</span>${ex.more ? '<mark>Heute mehr Gewicht</mark>' : ''}</span></button>${ex.sets.map((s, k) => setRow(ex, i, s, k)).join('')}<button class="link" data-do="addSet" data-arg="${i}">Satz hinzufügen</button></section>`).join('')}
     <button class="link" style="align-self:center;margin-top:8px" data-do="discard">Training verwerfen</button>
-    <div class="dock"><span class="rest">${d.lastTick ? 'Pause' : 'Los gehts'}</span><button class="pill lime" data-do="finish">Training beenden</button></div>`,
+    <div class="dock"><span class="rest"><b>Los gehts</b></span><button class="pill lime" data-do="finish">Training beenden</button></div>`,
     'light',
     () => clearInterval(timer),
   );
@@ -639,8 +658,8 @@ const A = {
     const e = S.plan.days.flatMap((d) => d.exercises).find((x) => x.name === name);
     const best = L.bestSet(S.sessions, name);
     const last = L.lastSets(S.sessions, name);
-    sheet(`${head(esc(name), `<p class="sub">${target(e)}</p>`)}${fig(name, name.length, 'stage', true)}
-      <ul class="list" style="margin-top:12px"><li class="line"><span>Bestwert</span><span>${best ? setText(best, e.unit) : 'Noch offen'}</span></li><li class="line"><span>Letztes Mal</span><span>${last ? last.map((s) => setText(s, e.unit)).join(', ') : 'Noch offen'}</span></li></ul>`);
+    sheet(`${head(esc(name), e.note ? `<p class="sub">${esc(e.note)}</p>` : '')}${fig(full(e), name.length, 'stage', true)}
+      <ul class="list" style="margin-top:12px"><li class="line"><span>Ziel</span><span>${target(e)}</span></li><li class="line"><span>Pause</span><span>${restFor(e).join('–')} Sekunden</span></li><li class="line"><span>Bestwert</span><span>${best ? setText(best, e.unit) : 'Noch offen'}</span></li><li class="line"><span>Letztes Mal</span><span>${last ? setsText(last, e.unit) : 'Noch offen'}</span></li></ul>`);
   },
   showMove(_, btn) {
     for (const c of document.querySelectorAll('#sheet canvas[data-live]')) {
@@ -677,16 +696,20 @@ const A = {
     const day = S.plan.days[i];
     S.draft = {
       name: day.name,
+      warmup: day.warmup,
       startedAt: Date.now(),
       lastTick: null,
       exercises: day.exercises.map((e) => {
         const last = L.lastSets(S.sessions, e.name);
         return {
           name: e.name,
+          note: e.note,
           unit: e.unit,
+          goal: target(e),
+          more: L.canAddWeight(e, last),
           sets: Array.from({ length: e.sets }, (_, k) => {
             const l = last && (last[k] ?? last.at(-1));
-            return { kg: l ? l.kg : e.kg, reps: l ? l.reps : e.reps, done: false };
+            return { kg: l ? l.kg : e.kg, reps: l ? l.reps : (e.repsMin ?? e.reps), done: false };
           }),
         };
       }),
@@ -700,7 +723,7 @@ const A = {
     const s = S.draft.exercises[row.dataset.ex].sets[row.dataset.set];
     if (!s.done && !s.reps) return toast('Trag zuerst die Wiederholungen ein.');
     s.done = !s.done;
-    if (s.done) S.draft.lastTick = Date.now();
+    if (s.done) Object.assign(S.draft, { lastTick: Date.now(), lastEx: +row.dataset.ex });
     btn.setAttribute('aria-pressed', s.done);
     // Übung fertig: die Bewegung läuft bei der nächsten offenen weiter.
     if (S.draft.exercises[row.dataset.ex].sets.every((x) => x.done)) {
@@ -736,7 +759,7 @@ const A = {
   session(id) {
     const s = S.sessions.find((x) => x.id === id);
     sheet(`${head(esc(s.name))}<form data-form="session" data-id="${id}">
-      ${s.type === 'kraft' ? `<ul class="list" style="margin-top:10px">${s.exercises.map((e) => `<li class="line"><span>${esc(e.name)}<small>${e.sets.map((x) => setText(x, e.unit)).join(', ')}</small></span></li>`).join('')}</ul>` : `<p style="margin-top:10px">${plural(s.rounds, 'Runde', 'Runden')}, ${num(s.minutes, 1)} Minuten am Sack</p>`}
+      ${s.type === 'kraft' ? `<ul class="list" style="margin-top:10px">${s.exercises.map((e) => `<li class="line"><span>${esc(e.name)}<small>${setsText(e.sets, e.unit)}</small></span></li>`).join('')}</ul>` : `<p style="margin-top:10px">${plural(s.rounds, 'Runde', 'Runden')}, ${num(s.minutes, 1)} Minuten am Sack</p>`}
       <label class="field">Datum<input type="date" name="date" value="${s.date}" max="${today()}" required></label>
       <div class="pills two"><button type="button" class="pill ghost" data-do="delSession" data-arg="${id}">Löschen</button><button class="pill">Speichern</button></div></form>`);
   },
@@ -747,8 +770,8 @@ const A = {
     closeSheet();
   },
   plan() {
-    sheet(`${head('Trainingsplan')}<p>Eine Zeile pro Übung, zum Beispiel „Bankdrücken 3x8 60“. Ein Name mit Doppelpunkt beginnt ein neues Training.</p>
-      <form data-form="plan"><label class="field">Dein Plan<textarea name="text" required spellcheck="false">${esc(S.plan.own ? L.formatPlan(S.plan.days) : '')}</textarea></label><p id="plan-info" class="note" aria-live="polite"></p>
+    sheet(`${head('Trainingsplan')}<p>Eine Zeile pro Übung, zum Beispiel „Bankdrücken 4x6-10“. Ein Name mit Doppelpunkt beginnt ein neues Training.</p>
+      <form data-form="plan"><label class="field">Dein Plan<textarea name="text" required spellcheck="false">${esc(L.formatPlan(S.plan.days))}</textarea></label><p id="plan-info" class="note" aria-live="polite"></p>
       <div class="pills"><button class="pill">Plan speichern</button></div></form>`);
   },
 
@@ -922,7 +945,7 @@ const FORMS = {
   async plan(f) {
     const days = L.parsePlan(f.text);
     if (!days.length) throw new Error('Keine Übung erkannt. Schreib eine pro Zeile, zum Beispiel „Kniebeuge 3x8“.');
-    await setKv('plan', { days, own: true });
+    await setKv('plan', { days });
     closeSheet();
     toast('Plan gespeichert.');
   },

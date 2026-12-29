@@ -34,6 +34,7 @@ svg.i.fill { fill: currentColor; stroke-width: 1; }
 h1 { font-weight: 650; font-size: 30px; line-height: 1.12; letter-spacing: -.025em; text-wrap: balance; }
 h2 { font-weight: 650; font-size: 19px; line-height: 1.2; letter-spacing: -.015em; }
 .sub { color: var(--soft); }
+mark { display: inline-block; padding: 3px 10px; border-radius: 12px; background: var(--lime); color: var(--ink); font-size: 13px; font-weight: 650; letter-spacing: 0; vertical-align: 3px; }
 .section { margin-top: 30px; }
 .section > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .link { font-weight: 600; font-size: 15px; color: var(--soft); padding: 10px 0; }
@@ -47,6 +48,7 @@ h2 { font-weight: 650; font-size: 19px; line-height: 1.2; letter-spacing: -.015e
 /* Schwarze Hauptkarte */
 .hero { position: relative; min-height: 196px; padding: 22px; border-radius: 34px; background: radial-gradient(90% 120% at 85% 20%, #34362F, var(--ink) 70%); color: #fff; overflow: hidden; isolation: isolate; display: flex; flex-direction: column; align-items: flex-start; }
 .hero h2 { font-size: 24px; font-weight: 600; max-width: 60%; }
+.hero p { margin-top: 6px; max-width: 58%; font-size: 15px; color: #C9CAC3; }
 .hero .meta { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 12px 0 18px; max-width: 58%; font-size: 15px; }
 .hero .meta span { display: flex; align-items: center; gap: 6px; }
 .hero .meta svg { width: 18px; height: 18px; }
@@ -103,7 +105,8 @@ h2 { font-weight: 650; font-size: 19px; line-height: 1.2; letter-spacing: -.015e
 .thumb { flex: none; display: block; border-radius: 22px; }
 .plan .thumb { width: 88px; height: 88px; }
 .plan b { display: block; font-size: 18px; font-weight: 650; line-height: 1.2; letter-spacing: -.01em; }
-.plan span span { color: var(--soft); }
+.plan small { display: block; font-size: 14px; color: var(--soft); }
+.plan span span { display: block; margin-top: 2px; font-weight: 600; }
 .day + .day { margin-top: 32px; }
 .day header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
 .day header .cta { margin: 0; flex: none; }
@@ -218,9 +221,15 @@ dialog::backdrop { background: rgb(16 17 12 / .6); }
 .set input:focus { outline: 0; border-color: var(--ink); }
 .tick { width: 52px; height: 52px; border-radius: 50%; background: #fff; color: #8B8D86; display: grid; place-items: center; }
 .tick[aria-pressed=true] { background: var(--lime); color: var(--ink); }
+.ex .goal { display: block; margin-top: 2px; font-weight: 600; font-size: 15px; }
+.ex mark { margin-top: 6px; }
+.ex.warm { display: flex; align-items: center; gap: 14px; padding-bottom: 10px; }
 .ex .link { padding: 12px 8px; }
 .dock { position: sticky; bottom: calc(var(--safe-b) + 8px); margin-top: auto; padding-top: 20px; display: flex; gap: 8px; align-items: center; }
-.dock .rest { flex: none; min-width: 124px; height: 58px; padding: 0 16px; border-radius: 29px; background: var(--ink); color: #fff; display: grid; place-items: center; font-weight: 600; }
+.dock .rest { flex: none; min-width: 124px; height: 58px; padding: 0 16px; border-radius: 29px; background: var(--ink); color: #fff; display: grid; place-content: center; text-align: center; line-height: 1.15; }
+.dock .rest b { font-size: 18px; font-weight: 650; }
+.dock .rest small { font-size: 12.5px; }
+.dock .rest.go { background: #fff; color: var(--ink); box-shadow: inset 0 0 0 2px var(--ink); }
 
 /* Rundenuhr: schwarz in der Runde, Limette in der Pause */
 .clock { flex: 1; display: grid; place-content: center; justify-items: center; text-align: center; gap: 6px; }

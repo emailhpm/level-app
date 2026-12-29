@@ -43,6 +43,8 @@ export const POSES = {
   schraegbank: { still: 0.6, at: (t) => { const hand = mix([46, 45], [47, 31], t); return side({ hip: [52, 71], tor: -48, foot: [74, 89], hand, elbow: 1, prop: [['bench', [29, 57], [50, 77]], ['bench', [47, 78], [62, 78]], ['bell', hand, 0]] }); } },
   liegestuetz: { still: 0.3, at: (t) => side({ ...line([14, 87], mix(21, 7, t)), hand: [72, 90], elbow: 1, toes: true }) },
   plank: { still: 0, at: (t) => { const p = line([13, 87], 11 + t * 0.8); const s = polar(p.hip, p.tor, 25); return side({ ...p, elbowAt: add(s, 0, 13.2), hand: add(s, 12, 14), toes: true }); } },
+  rudernMaschine: { still: 0.8, at: (t) => { const hand = mix([67, 45], [50, 50], t); return side({ hip: [38, 64], tor: mix(8, 0, t), foot: [62, 89], hand, elbow: 1, prop: [['bench', [28, 72], [48, 72]], ['wall', 49, 38, 54], ['rod', [76, 90], hand], ['grip', hand]] }); } },
+  crunchKabel: { still: 0.75, at: (t) => { const p = { hip: [45, 71], tor: mix(8, 74, t) }; const hand = polar(polar(p.hip, p.tor, 33), p.tor + 90, 6); return side({ ...p, kneeAt: [52, 88], foot: [33, 89], toeAt: [27, 91], hand, elbow: 1, prop: [['cable', [74, -4], hand], ['grip', hand]] }); } },
   crunch: { still: 0.9, at: (t) => { const p = { hip: [50, 85], tor: mix(-84, -38, t) }; const s = polar(p.hip, p.tor, 25); return side({ ...p, foot: [75, 89], hand: add(polar(s, p.tor, 9), 5, 4), elbow: 1, prop: [['mat']] }); } },
   beinheben: { still: 0.9, z: 0.86, at: (t) => side({ hip: [46, 50], tor: 0, foot: mix([47, 88], [82, 42], t), hand: [46, -1], elbow: 1, prop: [['bar', [30, -2], [62, -2]]] }) },
   beinpresse: { still: 0.5, at: (t) => { const foot = mix([57, 60], [64, 50], t); return side({ hip: [38, 76], tor: -42, foot, hand: [46, 77], elbow: 1, soles: 50, prop: [['bench', [17, 56], [35, 80]], ['bench', [32, 82], [46, 82]], ['sled', foot]] }); } },
@@ -69,6 +71,7 @@ export const POSES = {
   latzug: { still: 0.35, focus: [1.2, 42], at: (t) => front({ ...seated, hand: mix([21, 14], [18, 32], t), prop: [['cable', [50, -10], [50, mix(13, 31, t)]], ['barLat', 24], ['seat']] }) },
   dips: { still: 0.6, focus: [1, 50], at: (t) => front({ hip: [50, mix(52, 64, t)], foot: [4, mix(82, 90, t)], hand: [15.5, 53], elbow: -1, pointed: true, prop: [['posts', 15.5, 54]] }) },
   fliegende: { still: 0.5, focus: [1.25, 38], at: (t) => front({ hand: mix([35, 31], [4, 39], t), elbow: -1, prop: [['cables']] }) },
+  reverseFly: { still: 0.9, focus: [1.1, 46], at: (t) => front({ ...seated, hand: mix([8, 36], [37, 32], t), elbow: -1, prop: [['seat'], ['grips']] }) },
   abduktion: { still: 0.9, focus: [1.1, 54], at: (t) => front({ ...seated, kneeAt: [mix(5, 16, t), 72], foot: [mix(5, 15, t), 89], hand: [mix(9, 14, t), 63], elbow: -1, prop: [['seat']] }) },
   pose: { still: 1, focus: [1.35, 32], at: (t) => front({ hand: mix([26, 20], [17, 13], t) }) },
 };
@@ -90,11 +93,13 @@ const NAMES = [
   [/kniebeug|squat|hackensch/, 'kniebeuge'],
   [/beinheb|knieheb|leg ?raise|knee ?raise|toes ?to/, 'beinheben'],
   [/plank|unterarmstuetz|stuetz halten/, 'plank'],
+  [/(kabel|cable|maschine|machine).*(crunch|bauch)|(crunch|bauch).*(kabel|cable|maschine|machine)/, 'crunchKabel'],
   [/crunch|sit ?-?up|bauch|russian|twist|\babs?\b|ab ?wheel/, 'crunch'],
   [/ueber ?kopf.*triz|triz.*ueber ?kopf|french|skull|stirndr|overhead (tri|ext)/, 'trizepsUeber'],
   [/dips?\b|barrenstuetz/, 'dips'],
   [/triz|tricep|push ?-?down|kick ?back/, 'trizeps'],
-  [/face ?-?pull|reverse|hintere schulter/, 'facepull'],
+  [/face ?-?pull/, 'facepull'],
+  [/reverse|hintere schulter|rear ?delt/, 'reverseFly'],
   [/seitheb|lateral|side ?raise/, 'seitheben'],
   [/frontheb|front ?raise/, 'frontheben'],
   [/shrug|schulterheb|nacken/, 'schultern'],
@@ -105,12 +110,17 @@ const NAMES = [
   [/bankdr|bench|brustpress|chest ?press|kurzhanteldruecken|floor ?press|brust/, 'bank'],
   [/klimmz|pull ?-?up|chin ?-?up/, 'klimmzug'],
   [/lat ?-?(zug|pull|zieh)|latziehen|lat ?pulldown|\blat\b/, 'latzug'],
+  [/(rud|row).*(maschine|machine)|(maschine|machine).*(rud|row)/, 'rudernMaschine'],
   [/(vorgebeugt|langhantel|kurzhantel|einarmig|t-?bar|pendlay|bent).*(rud|row)|(rud|row).*(vorgebeugt|langhantel|kurzhantel|einarmig|t-?bar)/, 'rudernVor'],
   [/ruder|\brow/, 'rudernKabel'],
   [/hammer/, 'hammer'],
   [/(sz|langhantel|barbell|preacher|scott).*(curl|bizeps)|(curl|bizeps).*(sz|langhantel)/, 'langhantelcurls'],
   [/curl|bizeps|bicep/, 'curls'],
 ];
+/** Grundübungen brauchen längere Pausen als Isolationsübungen. */
+const COMPOUND = new Set(['kniebeuge', 'kreuzheben', 'rumaenisch', 'rudernVor', 'rudernKabel', 'rudernMaschine', 'bank', 'schraegbank', 'liegestuetz', 'beinpresse', 'ausfall', 'huefte', 'schulterdruecken', 'klimmzug', 'latzug', 'dips']);
+export const isCompound = (key) => COMPOUND.has(key);
+
 export function poseFor(name) {
   const n = name.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss');
   return NAMES.find(([re]) => re.test(n))?.[1] ?? 'pose';
@@ -317,6 +327,7 @@ const PROPS = {
     bar: (ctx, a, b) => stroke(ctx, a, b, 2.4, INK),
     cable: (ctx, a, b) => stroke(ctx, a, b, 0.8, '#6B7078'),
     cables: (ctx, h) => { stroke(ctx, [4, 4], [50 - h[0], h[1]], 0.8, '#6B7078'); stroke(ctx, [96, 4], [50 + h[0], h[1]], 0.8, '#6B7078'); },
+    rod: (ctx, a, b) => stroke(ctx, a, b, 2.2, STEEL),
     wall: (ctx, x, y0, y1) => stroke(ctx, [x, y0], [x, y1], 3, INK),
     seat: (ctx) => { box(ctx, 38, 68, 24, 5, 2, INK); stroke(ctx, [50, 73], [50, 91], 2.4, STEEL); },
     posts: (ctx, dx, y) => { for (const s of [-1, 1]) stroke(ctx, [50 + s * dx, y + 2], [50 + s * dx, 91], 2.2, STEEL); },
@@ -331,6 +342,7 @@ const PROPS = {
     barFront: (ctx, half, h) => plates(ctx, h[1], half),
     barLat: (ctx, half, h) => stroke(ctx, [50 - half, h[1] - 1], [50 + half, h[1] - 1], 2, INK),
     grip: (ctx, p) => stroke(ctx, add(p, 0, -3), add(p, 0, 3), 2, INK),
+    grips: (ctx, h) => { for (const s of [-1, 1]) stroke(ctx, [50 + s * h[0], h[1] - 3.4], [50 + s * h[0], h[1] + 3.4], 2.2, INK); },
     roll: (ctx, p) => { ctx.fillStyle = LIME; ctx.beginPath(); ctx.arc(p[0], p[1], 3.4, 0, 7); ctx.fill(); },
     posts: (ctx, dx, y) => { for (const s of [-1, 1]) box(ctx, 50 + s * dx - 3.6, y - 1, 7.2, 3, 1.5, INK); },
   },

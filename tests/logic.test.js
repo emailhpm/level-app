@@ -75,11 +75,31 @@ test('Serie: laufende Woche bricht nicht, verpasste Woche schon', () => {
 test('Planimport versteht übliche Schreibweisen', () => {
   const plan = L.parsePlan('Push:\n- Bankdrücken 3x8-10 @ 62,5 kg\n• Schulterdrücken: 4 Sätze à 12\nDips\n\nTag 2\nKniebeugen 5 × 5 100kg\nPlank 3x45s\nCurls 21er 3x7');
   expect(plan).toEqual([
-    { name: 'Push', exercises: [{ name: 'Bankdrücken', sets: 3, reps: 10, unit: '', kg: 62.5 }, { name: 'Schulterdrücken', sets: 4, reps: 12, unit: '', kg: null }, { name: 'Dips', sets: 3, reps: 10, unit: '', kg: null }] },
+    { name: 'Push', exercises: [{ name: 'Bankdrücken', sets: 3, repsMin: 8, reps: 10, unit: '', kg: 62.5 }, { name: 'Schulterdrücken', sets: 4, reps: 12, unit: '', kg: null }, { name: 'Dips', sets: 3, reps: 10, unit: '', kg: null }] },
     { name: 'Tag 2', exercises: [{ name: 'Kniebeugen', sets: 5, reps: 5, unit: '', kg: 100 }, { name: 'Plank', sets: 3, reps: 45, unit: 's', kg: null }, { name: 'Curls 21er', sets: 3, reps: 7, unit: '', kg: null }] },
   ]);
   expect(L.parsePlan(L.formatPlan(plan))).toEqual(plan);
   expect(L.parsePlan('  \n')).toEqual([]);
+});
+
+test('Bereiche, Maximum, Zusätze und Aufwärmen aus einem kopierten Plan', () => {
+  const plan = L.parsePlan('Warm-up: 5 Minuten Joggen\n## PUSH – Brust\n- Bankdrücken (Maschine oder LH): 4×6–10\n- Liegestütze: 3×max\n- Plank: 2–3×30–60 Sek\n## PULL\n- Beinbeuger (sitzend oder liegend): 3×10–12');
+  expect(plan).toEqual([
+    { name: 'PUSH – Brust', warmup: '5 Minuten Joggen', exercises: [{ name: 'Bankdrücken', note: 'Maschine oder LH', sets: 4, repsMin: 6, reps: 10, unit: '', kg: null }, { name: 'Liegestütze', sets: 3, reps: null, unit: '', kg: null }, { name: 'Plank', setsMin: 2, sets: 3, repsMin: 30, reps: 60, unit: 's', kg: null }] },
+    { name: 'PULL', warmup: '5 Minuten Joggen', exercises: [{ name: 'Beinbeuger', note: 'sitzend oder liegend', sets: 3, repsMin: 10, reps: 12, unit: '', kg: null }] },
+  ]);
+  expect(L.parsePlan(L.formatPlan(plan))).toEqual(plan);
+});
+
+test('Mehr Gewicht erst, wenn alle geplanten Sätze oben im Bereich waren', () => {
+  const e = { sets: 3, repsMin: 8, reps: 12 };
+  const sets = (...r) => r.map((reps) => ({ kg: 40, reps }));
+  expect(L.canAddWeight(e, sets(12, 12, 12))).toBe(true);
+  expect(L.canAddWeight(e, sets(12, 12, 11))).toBe(false);
+  expect(L.canAddWeight(e, sets(12, 12))).toBe(false);
+  expect(L.canAddWeight(e, null)).toBe(false);
+  expect(L.canAddWeight({ sets: 3, reps: null }, sets(30, 30, 30))).toBe(false);
+  expect(L.canAddWeight(e, [{ kg: 0, reps: 12 }, { kg: 0, reps: 12 }, { kg: 0, reps: 12 }])).toBe(false);
 });
 
 test('Rotation: nach A kommt B, unbekannte Einheiten zählen nicht', () => {
