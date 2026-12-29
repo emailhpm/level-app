@@ -1,5 +1,6 @@
 import * as L from './logic.js';
 import * as db from './db.js';
+import { POSES, poseFor, draw, animate } from './figure.js';
 
 const STARTER = `Ganzkörper A:
 Kniebeuge 3x8
@@ -26,13 +27,17 @@ const ICONS = {
   person: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20c1-4 4-6 7.5-6s6.5 2 7.5 6"/>',
   camera: '<path d="M4 8h3l1.5-2.5h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/>',
   scale: '<rect x="3.5" y="4" width="17" height="16" rx="4"/><path d="M7.5 12a4.6 4.6 0 0 1 9 0zM12 12l1.6-2.6"/>',
-  play: '<path d="M8 5.5v13l11-6.5z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  bolt: '<path d="M13 3 5 13.5h6L10.5 21 19 10.5h-6z"/>',
+  shape: '<path d="M5 5h14l-4 7 2 8H7l2-8z"/>',
+  arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  chevrons: '<path d="m4 7 5 5-5 5M10 7l5 5-5 5M16 7l5 5-5 5"/>',
   check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/>',
   x: '<path d="m6 6 12 12M18 6 6 18"/>',
   flip: '<path d="M4 10a8 8 0 0 1 14-3l2 2M20 14a8 8 0 0 1-14 3l-2-2M20 4v5h-5M4 20v-5h5"/>',
 };
-const icon = (n) => `<svg class="i${n === 'play' ? ' fill' : ''}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
+const icon = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]}</svg>`;
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -48,10 +53,10 @@ const today = () => L.toDay();
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const pct = (x) => `${Math.abs(x) < 0.0005 ? '±' : x > 0 ? '+' : '−'}${num(Math.abs(x * 100), 1)} %`;
 
-const S = { tab: 'heute', profile: null, goal: null, plan: null, draft: null, key: null, snooze: null, box: null, backup: null, sessions: [], weights: [], photos: [] };
+const S = { tab: 'heute', profile: null, goal: null, plan: null, draft: null, key: null, snooze: null, box: null, backup: null, face: null, day: null, sessions: [], weights: [], photos: [] };
 // `at` ordnet mehrere Einträge vom selben Tag, sonst wäre unklar, welches Foto das Startfoto ist.
 const byTime = (a, b) => (a.date === b.date ? a.at - b.at : a.date < b.date ? -1 : 1);
-const KV = ['profile', 'goal', 'plan', 'draft', 'key', 'snooze', 'box', 'backup'];
+const KV = ['profile', 'goal', 'plan', 'draft', 'key', 'snooze', 'box', 'backup', 'face'];
 
 async function loadState() {
   for (const k of KV) S[k] = await db.get(k);
@@ -75,6 +80,43 @@ function url(photo, kind = 'blob') {
 }
 const me = () => S.photos.findLast((p) => p.cutout);
 const meImg = (cls = 'me') => (me() ? `<img class="${cls}" src="${url(me(), 'cutout')}" alt="">` : '');
+const setText = (s, unit) => `${s.kg ? `${num(s.kg, 2)} kg × ` : ''}${s.reps}${unit ? ' Sek.' : ''}`;
+
+/* ---------- Übungsfiguren ---------- */
+
+/** Kopf und Hautton der Figuren. Ohne Gesicht zeichnet figure.js einen Platzhalter. */
+let look = {};
+async function loadLook() {
+  look = { skin: S.face?.skin };
+  if (!S.face?.src) return;
+  const img = new Image();
+  img.src = S.face.src;
+  await img.decode();
+  look.head = img;
+}
+
+/** Schneidet das Gesicht einmalig aus dem neuesten Foto mit erkannter Person aus, solange noch keins da ist. */
+async function ensureFace() {
+  const photo = me();
+  if (S.face?.src || !photo || S.face?.photo === photo.id) return;
+  const { cutFace } = await import('./body.js');
+  await setKv('face', { ...(await cutFace(await toCanvas(photo.blob, 1600))), photo: photo.id });
+  await loadLook();
+  if (S.profile && !$('#sheet').open) render();
+}
+
+const fig = (name, i, cls = 'thumb', live = false) => `<canvas class="${cls} c${i % 5}" data-fig="${poseFor(name)}"${live ? ' data-live' : ''} aria-hidden="true"></canvas>`;
+const running = new WeakMap();
+function paintOne(c) {
+  running.get(c)?.();
+  const px = Math.min(3, devicePixelRatio || 1);
+  c.width = c.clientWidth * px;
+  c.height = c.clientHeight * px;
+  const key = c.dataset.fig;
+  if ('live' in c.dataset) running.set(c, animate(c, key, look));
+  else draw(c, key, POSES[key].still, look, c.classList.contains('thumb') ? 1.5 : c.closest('.tile') ? 1.25 : 1);
+}
+const paint = (root) => root.querySelectorAll('canvas[data-fig]').forEach(paintOne);
 const level = () => L.levelFor(L.score(S).total);
 
 /** Führt eine Änderung aus und meldet, wie viele XP sie gebracht hat. */
@@ -108,10 +150,11 @@ function sheet(html, kind = 'half', onClose = null) {
   const d = $('#sheet');
   cleanup?.();
   cleanup = onClose;
-  d.className = kind === 'half' ? 'half paper' : 'full';
+  d.className = { half: 'half', full: 'full', light: 'full light' }[kind];
   d.innerHTML = kind === 'half' ? html : `<div class="in">${html}</div>`;
   if (!d.open) d.showModal();
   d.scrollTop = 0;
+  paint(d);
 }
 function closeSheet() {
   cleanup?.();
@@ -161,119 +204,115 @@ function weekRow() {
 }
 
 const setCount = (d) => d.exercises.reduce((a, e) => a + e.sets, 0);
-const trainingCard = (i, title) => {
-  const d = S.plan.days[i];
-  return `<article class="card"><h2>${title}</h2><p>${esc(d.name)}</p>
-    <div class="meta">${icon('dumbbell')}${plural(d.exercises.length, 'Übung', 'Übungen')}, ${plural(setCount(d), 'Satz', 'Sätze')}</div>${meImg()}
-    <button class="go" data-do="start" data-arg="${i}">Training starten<span class="play">${icon('play')}</span></button></article>`;
-};
+const target = (e) => `${plural(e.sets, 'Satz', 'Sätze')} × ${e.reps}${e.unit ? ' Sekunden' : ''}`;
 const boxCfg = () => S.box ?? { rounds: 6, work: 180, rest: 60 };
-const boxCard = (cls = 'tilt') => `<article class="card ${cls}"><h2>Sandsack</h2>
-  <div class="meta">${icon('clock')}${plural(boxCfg().rounds, 'Runde', 'Runden')} zu ${mmss(boxCfg().work)} Minuten</div>
-  <button class="go" data-do="box">Boxen starten<span class="play">${icon('play')}</span></button></article>`;
+const minutes = (sec) => `${num(sec / 60, 2)} ${sec === 60 ? 'Minute' : 'Minuten'}`;
+const boxCard = () => `<article class="boxcard"><h2>Sandsack</h2><p>${plural(boxCfg().rounds, 'Runde', 'Runden')} zu je ${minutes(boxCfg().work)}</p>
+  <button class="cta" data-do="box">Boxen starten</button><canvas data-fig="sandsack" aria-hidden="true"></canvas></article>`;
+const faceImg = () => (S.face?.src ? `<img src="${S.face.src}" alt="">` : esc(S.profile.name[0] ?? ''));
+
+function heroCard() {
+  const d = S.draft;
+  if (d) return `<article class="hero"><h2>${esc(d.name)}</h2><div class="meta"><span>${icon('clock')}Läuft seit ${new Date(d.startedAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr</span></div><button class="cta" data-do="resume">Weiter trainieren</button>${meImg()}</article>`;
+  const i = L.nextDay(S.plan.days, S.sessions);
+  const day = S.plan.days[i];
+  return `<article class="hero"><h2>${esc(day.name)}</h2><div class="meta"><span>${icon('dumbbell')}${plural(day.exercises.length, 'Übung', 'Übungen')}</span><span>${icon('check')}${plural(setCount(day), 'Satz', 'Sätze')}</span></div><button class="cta" data-do="start" data-arg="${i}">Training starten</button>${meImg()}</article>`;
+}
+
+function levelBand() {
+  const lv = level();
+  const total = L.score(S).total;
+  const round = 2 * Math.PI * 33;
+  return `<button class="band" data-do="tab" data-arg="ich"><span class="ring"><svg viewBox="0 0 74 74" aria-hidden="true"><circle cx="37" cy="37" r="33"/><circle cx="37" cy="37" r="33" stroke-dasharray="${round}" stroke-dashoffset="${round * (1 - Math.max(0.02, lv.progress))}"/></svg>${Math.floor(lv.progress * 100)} %</span>
+    <span><small>Level ${lv.index + 1}</small><b>${lv.name}</b><small>${num(total)} XP${lv.next ? `, noch ${num(lv.missing)} bis ${lv.next.name}` : ''}</small></span></button>`;
+}
+
+const sessionRow = (s, recs) => `<li><button data-do="session" data-arg="${s.id}">${fig(s.type === 'boxen' ? 'Boxen' : s.exercises[0].name, s.date.charCodeAt(9) + s.type.length)}<span>${esc(s.name)}<small>${date(s.date, { weekday: 'short', day: 'numeric', month: 'long' })}</small></span><span>${s.type === 'boxen' ? plural(s.rounds, 'Runde', 'Runden') : `${num(L.volume(s))} kg`}${recs.has(s.id) ? '<small>Bestwert</small>' : ''}</span></button></li>`;
+const sessionLog = (limit) => {
+  const recs = L.records(S.sessions);
+  return S.sessions.length ? `<ul class="log">${[...S.sessions].reverse().slice(0, limit).map((s) => sessionRow(s, recs)).join('')}</ul>` : '<p class="sub">Noch keine Einheit. Dein erstes Training taucht hier auf.</p>';
+};
 
 const VIEWS = {
   heute() {
-    const lv = level();
-    const total = L.score(S).total;
     const w = L.weekStats(S.sessions, today());
     const run = L.streak(S.sessions, today());
     const photoDue = !S.photos.length || L.daysBetween(S.photos.at(-1).date, today()) >= PHOTO_EVERY;
     const weightDue = !S.weights.length || L.daysBetween(S.weights.at(-1).date, today()) >= WEIGHT_EVERY;
-    return `<div class="top"><button class="avatar" data-do="tab" data-arg="ich" aria-label="Dein Profil">${me() ? `<img src="${url(me(), 'cutout')}" alt="">` : esc(S.profile.name[0] ?? '')}</button>
-        <button class="round" data-do="weight" aria-label="Gewicht eintragen">${icon('scale')}</button>
-        <button class="round dark" data-do="photo" aria-label="Foto aufnehmen">${icon('camera')}</button></div>
-      <h1>Hey ${esc(S.profile.name)}<b>${moodLine()}</b></h1>
-      <button class="level" data-do="tab" data-arg="ich"><span class="row"><span class="name">${lv.name}</span><span>Level ${lv.index + 1}</span></span>
-        <span class="bar" style="display:block"><i style="width:${lv.progress * 100}%"></i></span>
-        <span class="row"><span>${num(total)} XP</span><span>${lv.next ? `noch ${num(lv.missing)} bis ${lv.next.name}` : 'Höchstes Level'}</span></span></button>
+    const sel = Math.min(S.day ?? L.nextDay(S.plan.days, S.sessions), S.plan.days.length - 1);
+    return `<header class="hello"><div><p class="sub">Hallo ${esc(S.profile.name)}</p><h1>${moodLine()}</h1></div><button class="avatar" data-do="tab" data-arg="ich" aria-label="Dein Profil">${faceImg()}</button></header>
+      ${heroCard()}
+      ${levelBand()}
       ${weekRow()}
-      <p class="note">${w.kraft} von ${L.WEEK_GOAL} Trainings diese Woche${run > 1 ? `, ${run} Wochen in Folge geschafft` : ''}</p>
-      <div class="stack">
-        ${
-          S.draft
-            ? `<article class="card"><h2>${esc(S.draft.name)}</h2><p>Läuft seit ${new Date(S.draft.startedAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr</p><div class="meta">&nbsp;</div>${meImg()}<button class="go" data-do="resume">Weiter trainieren<span class="play">${icon('play')}</span></button></article>`
-            : trainingCard(L.nextDay(S.plan.days, S.sessions), 'Nächstes Training')
-        }
-        ${boxCard()}
-      </div>
+      <p class="note sub">${w.kraft} von ${L.WEEK_GOAL} Trainings diese Woche${run > 1 ? `, ${run} Wochen in Folge geschafft` : ''}</p>
+      <section class="section"><header><h2>Deine Übungen</h2><button class="link" data-do="tab" data-arg="training">Alle ansehen</button></header>
+        <div class="chips">${S.plan.days.map((d, i) => `<button data-do="day" data-arg="${i}" aria-pressed="${i === sel}">${esc(d.name)}</button>`).join('')}</div>
+        <div class="tiles">${S.plan.days[sel].exercises.map((e, i) => `<button class="tile" data-do="exercise" data-arg="${esc(e.name)}">${fig(e.name, i, '')}<span>${esc(e.name)}</span></button>`).join('')}</div></section>
+      ${boxCard()}
       ${
         !S.goal && S.snooze !== today()
-          ? `<article class="card plain" style="margin-top:18px"><h2>Dein Ziel für 2027 fehlt noch</h2><p>Leg es mit Claude im Chat fest oder trag es direkt ein. Bis dahin taucht das hier jeden Tag auf.</p><div class="pills two"><button class="pill dark" data-do="goal">Ziel eintragen</button><button class="pill ghost" data-do="snooze">Morgen erinnern</button></div></article>`
+          ? `<article class="card"><h2>Dein Ziel für 2027 fehlt noch</h2><p>Leg es mit Claude im Chat fest oder trag es direkt ein. Bis dahin taucht das hier jeden Tag auf.</p><div class="pills two"><button class="pill" data-do="goal">Ziel eintragen</button><button class="pill ghost" data-do="snooze">Morgen erinnern</button></div></article>`
           : ''
       }
-      ${photoDue ? `<article class="card plain" style="margin-top:12px"><h2>Zeit für ein Foto</h2><p>Alle zwei Wochen reicht. Gleicher Spiegel, gleiches Licht, gleiche Pose.</p><div class="pills"><button class="pill dark" data-do="photo">Foto aufnehmen</button></div></article>` : ''}
-      ${weightDue ? `<article class="card plain" style="margin-top:12px"><h2>Einmal wiegen</h2><p>Am besten morgens, vor dem Frühstück.</p><div class="pills"><button class="pill dark" data-do="weight">Gewicht eintragen</button></div></article>` : ''}`;
+      ${photoDue ? '<article class="card"><h2>Zeit für ein Foto</h2><p>Alle zwei Wochen reicht. Gleicher Spiegel, gleiches Licht, gleiche Pose.</p><div class="pills"><button class="pill" data-do="photo">Foto aufnehmen</button></div></article>' : ''}
+      ${weightDue ? '<article class="card"><h2>Einmal wiegen</h2><p>Am besten morgens, vor dem Frühstück.</p><div class="pills"><button class="pill" data-do="weight">Gewicht eintragen</button></div></article>' : ''}`;
   },
 
   training() {
     const next = L.nextDay(S.plan.days, S.sessions);
-    const recs = L.records(S.sessions);
-    return `<h1>Training</h1>
-      ${S.plan.own ? '' : `<article class="card plain" style="margin-top:18px"><h2>Das ist nur ein Startplan</h2><p>Dein eigener Plan fehlt noch. Kopier ihn hier rein, eine Übung pro Zeile.</p><div class="pills"><button class="pill dark" data-do="plan">Meinen Plan eintragen</button></div></article>`}
-      <div class="stack">${S.plan.days
+    return `<header class="hello"><h1>Training</h1><button class="link" data-do="plan">Plan bearbeiten</button></header>
+      ${S.plan.own ? '' : '<article class="card" style="margin:0 0 24px"><h2>Das ist nur ein Startplan</h2><p>Dein eigener Plan fehlt noch. Kopier ihn hier rein, eine Übung pro Zeile. Die Bilder kommen von allein.</p><div class="pills"><button class="pill" data-do="plan">Meinen Plan eintragen</button></div></article>'}
+      ${S.plan.days
         .map(
-          (d, i) => `<article class="card"><h2>${esc(d.name)}</h2>${i === next ? '<p>Als Nächstes dran</p>' : ''}
-          <ul class="list" style="margin-top:8px">${d.exercises.map((e) => `<li class="line"><span>${esc(e.name)}</span><span>${e.sets} × ${e.reps}${e.unit ? ' Sek.' : ''}</span></li>`).join('')}</ul>
-          <button class="go" data-do="start" data-arg="${i}">Training starten<span class="play">${icon('play')}</span></button></article>`,
+          (d, i) => `<section class="day"><header><div><h2>${esc(d.name)}</h2>${i === next ? '<p class="sub">Als Nächstes dran</p>' : ''}</div><button class="cta" data-do="start" data-arg="${i}">Starten</button></header>
+          <ul class="plan">${d.exercises.map((e, k) => `<li><button data-do="exercise" data-arg="${esc(e.name)}">${fig(e.name, k + i)}<span><b>${esc(e.name)}</b><span>${target(e)}</span></span></button></li>`).join('')}</ul></section>`,
         )
-        .join('')}${boxCard('tilt other')}</div>
-      <div class="pills"><button class="pill ghost" data-do="plan">Plan bearbeiten</button></div>
-      <section class="section"><header><h2>Verlauf</h2></header>${
-        S.sessions.length
-          ? `<div class="card plain"><ul class="list">${[...S.sessions]
-              .reverse()
-              .slice(0, 40)
-              .map(
-                (s) => `<li><button data-do="session" data-arg="${s.id}"><span>${esc(s.name)}<small>${date(s.date, { weekday: 'long', day: 'numeric', month: 'long' })}</small></span><span>${s.type === 'boxen' ? plural(s.rounds, 'Runde', 'Runden') : `${num(L.volume(s))} kg`}${recs.has(s.id) ? '<small>Bestwert</small>' : ''}</span></button></li>`,
-              )
-              .join('')}</ul></div>`
-          : '<p>Noch keine Einheit. Starte oben dein erstes Training.</p>'
-      }</section>`;
+        .join('')}
+      <div style="margin-top:32px">${boxCard()}</div>
+      ${S.face?.selfie ? '' : '<article class="card"><h2>Dein Gesicht ohne Handy davor</h2><p>Die Figuren nutzen gerade dein Spiegelfoto. Mit einem Selfie erkennst du dich besser.</p><div class="pills"><button class="pill" data-do="face">Selfie auswählen</button></div></article>'}
+      <section class="section"><header><h2>Verlauf</h2></header>${sessionLog(40)}</section>`;
   },
 
   fortschritt() {
     const first = S.photos[0];
     const last = S.photos.at(-1);
-    const base = S.photos.find((p) => p.metrics);
-    const cur = S.photos.findLast((p) => p.metrics);
-    return `<h1>Fortschritt</h1>
+    return `<header class="hello"><h1>Erfolge</h1></header>
       ${
         !first
-          ? '<p class="note">Noch kein Foto. Mit dem ersten legst du den Startpunkt fest.</p>'
-          : `<div class="compare" style="margin-top:18px"><div class="shot">${aligned(first)}</div>${
+          ? '<p class="sub">Noch kein Foto. Mit dem ersten legst du den Startpunkt fest.</p>'
+          : `<div class="compare"><div class="shot">${aligned(first)}</div>${
               last === first
                 ? `<span class="tag l">Start, ${shortDate(first.date)}</span>`
                 : `<div class="shot now">${aligned(last)}</div><div class="cutline"></div><span class="tag l">${shortDate(first.date)}</span><span class="tag r">${shortDate(last.date)}</span><input type="range" min="0" max="100" value="50" aria-label="Startfoto und aktuelles Foto vergleichen" data-compare>`
             }</div>`
       }
-      ${base ? formFacts(base, cur) : ''}
-      <div class="pills"><button class="pill" data-do="photo">${icon('camera')}Foto aufnehmen</button>${last ? `<button class="pill ghost" data-do="judge" data-arg="${last.id}">Claude um Einschätzung bitten</button>` : ''}</div>
-      ${last?.ai ? `<article class="card plain" style="margin-top:12px"><h2>Claude zum Foto vom ${shortDate(last.date)}</h2><p style="white-space:pre-line">${esc(last.ai)}</p></article>` : ''}
-      ${S.photos.length ? `<section class="section"><header><h2>Alle Fotos</h2></header><div class="strip">${[...S.photos].reverse().map((p) => `<button data-do="shot" data-arg="${p.id}"><img src="${url(p)}" alt="Foto vom ${date(p.date)}">${shortDate(p.date)}</button>`).join('')}</div></section>` : ''}
-      <section class="section"><header><h2>Gewicht</h2><button class="link" data-do="weight">Eintragen</button></header>${weightChart()}</section>
-      <section class="section"><header><h2>Trainings pro Woche</h2></header><div class="card plain">${weekBars()}</div></section>`;
+      ${stats()}
+      <div class="pills"><button class="pill lime" data-do="photo">${icon('camera')}Foto aufnehmen</button>${last ? `<button class="pill ghost" data-do="judge" data-arg="${last.id}">Claude um Einschätzung bitten</button>` : ''}</div>
+      ${last?.ai ? `<article class="card"><h2>Claude zum Foto vom ${shortDate(last.date)}</h2><p style="white-space:pre-line">${esc(last.ai)}</p></article>` : ''}
+      ${S.photos.length ? `<section class="section"><header><h2>Alle Fotos</h2></header><div class="strip">${[...S.photos].reverse().map((x) => `<button data-do="shot" data-arg="${x.id}"><img decoding="sync" src="${url(x)}" alt="Foto vom ${date(x.date)}">${shortDate(x.date)}</button>`).join('')}</div></section>` : ''}
+      <section class="section"><header><h2>Letzte Einheiten</h2><button class="link" data-do="tab" data-arg="training">Alle ansehen</button></header>${sessionLog(4)}</section>`;
   },
 
   ich() {
     const { total, parts } = L.score(S);
     const lv = L.levelFor(total);
-    const p = S.profile;
+    const x = S.profile;
     const rows = { kraft: 'Trainings', wochen: 'Wochenziele', boxen: 'Boxen', rekorde: 'Bestwerte', fotos: 'Fotos', form: 'Sichtbare Veränderung', gewicht: 'Wiegen', ziel: 'Ziel festgelegt' };
-    return `<h1>${esc(p.name)}</h1><p class="note">${num(p.alter)} Jahre, ${num(p.cm / 100, 2)} m, ${S.weights.length ? `${num(S.weights.at(-1).kg, 1)} kg` : 'noch kein Gewicht'}</p>
-      <section class="section" style="margin-top:20px"><ol class="ladder">${L.LEVELS.map((x, i) =>
+    return `<header class="hello"><div><h1>${esc(x.name)}</h1><p class="sub">${num(x.alter)} Jahre, ${num(x.cm / 100, 2)} m, ${S.weights.length ? `${num(S.weights.at(-1).kg, 1)} kg` : 'noch kein Gewicht'}</p></div><button class="avatar" data-do="face" aria-label="Gesicht für die Übungen ändern">${faceImg()}</button></header>
+      <ol class="ladder">${L.LEVELS.map((l, i) =>
         i === lv.index
-          ? `<li class="cur" aria-current="step"><div><span>Level ${i + 1}</span><b>${x.name}</b><p>${x.line}</p></div>${meImg('')}</li>`
-          : `<li class="${i > lv.index ? 'open' : ''}"><span>${i + 1}</span><b>${x.name}</b><span>${i < lv.index ? icon('check') : `${num(x.xp)} XP`}</span></li>`,
-      ).join('')}</ol></section>
-      <section class="section"><header><h2>Deine ${num(total)} XP</h2></header><div class="card plain"><ul class="list">${Object.entries(rows)
+          ? `<li class="cur" aria-current="step"><div><span>Level ${i + 1}</span><b>${l.name}</b><p>${l.line}</p></div>${meImg('')}</li>`
+          : `<li class="${i < lv.index ? 'past' : ''}"><span>${i + 1}</span><b>${l.name}</b><span>${i < lv.index ? icon('check') : `${num(l.xp)} XP`}</span></li>`,
+      ).join('')}</ol>
+      <section class="section"><header><h2>Deine ${num(total)} XP</h2></header><div class="card"><ul class="list">${Object.entries(rows)
         .map(([k, label]) => `<li class="line"><span>${label}<small>${XP_RULES[k]}</small></span><span>${num(parts[k])}</span></li>`)
         .join('')}</ul></div></section>
-      <section class="section"><header><h2>Ziel</h2><button class="link" data-do="goal">${S.goal ? 'Ändern' : 'Eintragen'}</button></header><div class="card plain">${
+      <section class="section"><header><h2>Ziel</h2><button class="link" data-do="goal">${S.goal ? 'Ändern' : 'Eintragen'}</button></header><div class="card">${
         S.goal ? `<h2>${esc(S.goal.text)}</h2><p>${S.goal.kg ? `Zielgewicht ${num(S.goal.kg, 1)} kg, ` : ''}bis ${date(S.goal.until)}</p>` : '<p style="margin:0">Noch offen. Die Startseite erinnert dich jeden Tag daran.</p>'
       }</div></section>
-      <section class="section"><header><h2>Einstellungen</h2></header><div class="card plain"><ul class="list">
+      <section class="section"><header><h2>Einstellungen</h2></header><div class="card"><ul class="list">
         <li><button data-do="profile"><span>Profil<small>Name, Alter, Größe</small></span></button></li>
+        <li><button data-do="face"><span>Gesicht für die Übungen<small>${S.face?.selfie ? 'Aus deinem Selfie' : S.face?.src ? 'Aus deinem Spiegelfoto' : 'Noch keins'}</small></span></button></li>
         <li><button data-do="key"><span>Claude-Einschätzung<small>${S.key ? 'Eingerichtet' : 'Noch nicht eingerichtet'}</small></span></button></li>
         <li><button data-do="backup"><span>Sicherung erstellen<small>${S.backup ? `Zuletzt am ${date(S.backup)}` : 'Noch keine. Deine Daten liegen nur auf diesem Gerät.'}</small></span></button></li>
         <li><button data-do="restore"><span>Sicherung einspielen<small>Ersetzt den aktuellen Stand</small></span></button></li>
@@ -295,10 +334,10 @@ const XP_RULES = {
 /** Legt Schulterlinie und Oberkörperlänge jedes Fotos auf dieselbe Stelle, damit der Vergleich passt. */
 function aligned(p) {
   const alt = `Foto vom ${date(p.date)}`;
-  if (!p.anchor) return `<img class="cover" src="${url(p)}" alt="${alt}">`;
+  if (!p.anchor) return `<img class="cover" decoding="sync" src="${url(p)}" alt="${alt}">`;
   const H = 4 / 3;
   const k = (0.34 * H) / (p.anchor.torso * p.h);
-  return `<img src="${url(p)}" alt="${alt}" style="width:${p.w * k * 100}%;left:${(0.5 - p.anchor.x * p.w * k) * 100}%;top:${((0.3 * H - p.anchor.y * p.h * k) / H) * 100}%">`;
+  return `<img decoding="sync" src="${url(p)}" alt="${alt}" style="width:${p.w * k * 100}%;left:${(0.5 - p.anchor.x * p.w * k) * 100}%;top:${((0.3 * H - p.anchor.y * p.h * k) / H) * 100}%">`;
 }
 
 function formText(base, cur) {
@@ -309,15 +348,37 @@ function formText(base, cur) {
     ? 'Deine Schultern sind im Verhältnis zur Taille breiter als am Start. Bestätigt das nächste Foto das, gibt es Bonus-XP.'
     : 'Weniger V-Form als am Start gemessen. Prüf zuerst Pose und Abstand, bevor du daraus etwas ableitest.';
 }
-function formFacts(base, cur) {
-  const d = L.compareForm(base.metrics, cur.metrics);
-  const cell = (label, k, hi) => `<div class="fact${hi ? ' hi' : ''}"><span>${label}</span><b>${base === cur ? num(cur.metrics[k], 2) : Math.abs(d[k]) < L.FORM_NOISE ? 'gleich' : pct(d[k])}</b></div>`;
-  return `<div class="facts">${cell('V-Form', 'v', true)}${cell('Schultern', 'schulter')}${cell('Taille', 'taille')}</div><p class="note">${formText(base, cur)}</p>`;
+/* Vier Kacheln mit Werten der letzten acht Wochen */
+const spark = (vals, color, area) => {
+  if (vals.length < 2) return '';
+  const lo = Math.min(...vals);
+  const span = Math.max(...vals) - lo || 1;
+  const pts = vals.map((v, i) => `${(i / (vals.length - 1)) * 100},${36 - ((v - lo) / span) * 32}`).join(' ');
+  return `<svg class="spark" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true">${area ? `<polygon points="0,40 ${pts} 100,40" fill="${color}" opacity=".22"/>` : ''}<polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>`;
+};
+const barsSvg = (vals, max, color) => `<svg class="spark" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true">${vals.map((v, i) => { const h = 4 + Math.min(1, v / max) * 36; return `<rect x="${i * 12.9}" y="${40 - h}" width="8.5" height="${h}" rx="2" fill="${color}" opacity="${v >= L.WEEK_GOAL ? 1 : 0.45}"/>`; }).join('')}</svg>`;
+
+function stats() {
+  const weeks = Array.from({ length: 8 }, (_, i) => L.addDays(L.weekOf(today()), (i - 7) * 7));
+  const kraft = weeks.map((w) => L.weekStats(S.sessions, w).kraft);
+  const vol = weeks.map((w) => S.sessions.filter((s) => s.type === 'kraft' && L.weekOf(s.date) === w).reduce((n, s) => n + L.volume(s), 0));
+  const shots = S.photos.filter((x) => x.metrics);
+  const [base, cur] = [shots[0], shots.at(-1)];
+  const kg = S.weights.at(-1)?.kg;
+  const diff = kg - S.weights[0]?.kg;
+  const v = base && L.compareForm(base.metrics, cur.metrics).v;
+  const tile = (color, ic, label, value, sub, chart, action) => `<${action ? `button data-do="${action}"` : 'div'} class="stat ${color}"><span><i>${icon(ic)}</i>${label}</span><b>${value}</b><small>${sub}</small>${chart}</${action ? 'button' : 'div'}>`;
+  return `<div class="stats">
+    ${tile('c2', 'scale', 'Gewicht', kg ? `${num(kg, 1)} kg` : 'Offen', kg ? (diff ? `${diff > 0 ? '+' : '−'}${num(Math.abs(diff), 1)} kg seit Start` : 'Startgewicht') : 'Jetzt eintragen', spark(S.weights.map((x) => x.kg), '#E23D2A'), 'weight')}
+    ${tile('c4', 'shape', 'V-Form', cur ? num(cur.metrics.v, 2) : 'Offen', !cur ? 'Braucht ein Foto' : base === cur ? 'Startwert' : Math.abs(v) < L.FORM_NOISE ? 'Wie am Start' : `${pct(v)} seit Start`, spark(shots.map((x) => x.metrics.v), '#EE8A2B', true))}
+    ${tile('c1', 'check', 'Trainings', `${kraft.at(-1)} von ${L.WEEK_GOAL}`, 'diese Woche', barsSvg(kraft, L.WEEK_TOP, '#4FBE78'))}
+    ${tile('c3', 'dumbbell', 'Volumen', `${num(vol.at(-1))} kg`, 'diese Woche', vol.some(Boolean) ? spark(vol, '#2F86EB', true) : '')}
+  </div>${base ? `<p class="note sub">${formText(base, cur)}</p>` : ''}`;
 }
 
 function weightChart() {
   const pts = S.weights;
-  if (!pts.length) return '<p>Noch kein Gewicht eingetragen.</p>';
+  if (!pts.length) return '';
   const [W, H, pad] = [320, 120, 14];
   const goal = S.goal?.kg;
   const ys = pts.map((p) => p.kg).concat(goal ?? []);
@@ -328,40 +389,29 @@ function weightChart() {
   const y = (kg) => 24 + ((hi - kg) / (hi - lo)) * (H - 48);
   const last = pts.at(-1);
   const diff = last.kg - pts[0].kg;
-  return `<div class="card plain"><h2>${num(last.kg, 1)} kg</h2><p>${pts.length === 1 ? `Start am ${date(last.date)}` : `${diff === 0 ? 'Wie am Start' : `${diff > 0 ? '+' : '−'}${num(Math.abs(diff), 1)} kg seit dem Start`}`}</p>
+  return `<p class="sub">${pts.length === 1 ? `Start am ${date(last.date)}` : `${diff === 0 ? 'Wie am Start' : `${diff > 0 ? '+' : '−'}${num(Math.abs(diff), 1)} kg seit dem Start`}`}</p>
     <svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Gewichtsverlauf">
-    ${goal ? `<line x1="0" x2="${W}" y1="${y(goal)}" y2="${y(goal)}" stroke="#6A5A50" stroke-width="2" stroke-dasharray="2 6"/><text x="${W}" y="${y(goal) - 6}" text-anchor="end">Ziel ${num(goal, 1)}</text>` : ''}
-    <polyline points="${pts.map((p) => `${x(p)},${y(p.kg)}`).join(' ')}" fill="none" stroke="#D95F39" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
-    ${pts.map((p) => `<circle cx="${x(p)}" cy="${y(p.kg)}" r="${p === last ? 6 : 3}" fill="#D95F39"/>`).join('')}
-    <text x="${pad - 6}" y="${H - 2}">${shortDate(pts[0].date)}</text>${pts.length > 1 ? `<text x="${W - pad + 6}" y="${H - 2}" text-anchor="end">${shortDate(last.date)}</text>` : ''}</svg></div>`;
-}
-
-function weekBars() {
-  const start = L.weekOf(today());
-  return `<div class="bars">${Array.from({ length: 8 }, (_, i) => {
-    const w = L.addDays(start, (i - 7) * 7);
-    const n = L.weekStats(S.sessions, w).kraft;
-    return `<div class="${n >= L.WEEK_GOAL ? 'hit' : ''}"><span>${n || ''}</span><i style="height:${Math.min(n, 5) * 16}px"></i><span>${date(w, { day: 'numeric', month: 'numeric' })}</span></div>`;
-  }).join('')}</div><p style="font-size:15px">Orange heißt: Wochenziel mit ${L.WEEK_GOAL} Trainings erreicht.</p>`;
+    ${goal ? `<line x1="0" x2="${W}" y1="${y(goal)}" y2="${y(goal)}" stroke="#62645E" stroke-width="2" stroke-dasharray="2 6"/><text x="${W}" y="${y(goal) - 6}" text-anchor="end">Ziel ${num(goal, 1)}</text>` : ''}
+    <polyline points="${pts.map((p) => `${x(p)},${y(p.kg)}`).join(' ')}" fill="none" stroke="#E23D2A" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
+    ${pts.map((p) => `<circle cx="${x(p)}" cy="${y(p.kg)}" r="${p === last ? 6 : 3}" fill="#E23D2A"/>`).join('')}
+    <text x="${pad - 6}" y="${H - 2}">${shortDate(pts[0].date)}</text>${pts.length > 1 ? `<text x="${W - pad + 6}" y="${H - 2}" text-anchor="end">${shortDate(last.date)}</text>` : ''}</svg>`;
 }
 
 function render() {
   const v = $('#view');
   const tabs = $('#tabs');
-  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
-  tabs.hidden = !S.profile;
-  if (ios && !navigator.standalone) {
-    tabs.hidden = true;
-    v.className = 'start';
-    v.innerHTML = `<h1>Level<b>Erst auf den Home-Bildschirm, dann loslegen.</b></h1><div class="paper"><ol class="steps"><li>Öffne diesen Link in Safari.</li><li>Tippe auf Teilen. In neueren iOS-Versionen liegt das hinter den drei Punkten.</li><li>Wähle „Zum Home-Bildschirm“ und bestätige.</li><li>Starte Level über das neue Symbol.</li></ol></div><p class="note">Warum: Safari und die installierte App speichern getrennt. So bleiben deine Fotos und Trainings an einem Ort.</p>`;
+  const install = /iPhone|iPad|iPod/.test(navigator.userAgent) && !navigator.standalone;
+  tabs.hidden = install || !S.profile;
+  document.body.classList.toggle('dark', tabs.hidden);
+  if (install) {
+    v.innerHTML = `<h1>Erst auf den Home-Bildschirm.</h1><p class="lead">Dann läuft Level wie eine normale App.</p><ol class="steps"><li>Öffne diesen Link in Safari.</li><li>Tippe auf Teilen. In neueren iOS-Versionen liegt das hinter den drei Punkten.</li><li>Wähle „Zum Home-Bildschirm“ und bestätige.</li><li>Starte Level über das neue Symbol.</li></ol><p class="note">Safari und die installierte App speichern getrennt. So bleiben deine Fotos und Trainings an einem Ort.</p>`;
     return;
   }
   if (!S.profile) return renderStart();
-  v.className = '';
   v.innerHTML = VIEWS[S.tab]();
-  tabs.innerHTML = [['heute', 'home', 'Heute'], ['training', 'dumbbell', 'Training'], ['fortschritt', 'chart', 'Fortschritt'], ['ich', 'person', 'Ich']]
-    .map(([id, ic, label]) => `<button data-do="tab" data-arg="${id}" aria-label="${label}"${S.tab === id ? ' aria-current="page"' : ''}>${icon(ic)}</button>`)
-    .join('');
+  const tab = (id, ic, label) => `<button data-do="tab" data-arg="${id}"${S.tab === id ? ' aria-current="page"' : ''}>${icon(ic)}${label}</button>`;
+  tabs.innerHTML = `${tab('heute', 'home', 'Heute')}${tab('training', 'dumbbell', 'Training')}<button class="plus" data-do="quick" aria-label="Eintragen">${icon('plus')}</button>${tab('fortschritt', 'chart', 'Erfolge')}${tab('ich', 'person', 'Ich')}`;
+  paint(v);
 }
 
 /* ---------- Start ---------- */
@@ -370,12 +420,11 @@ let startShot = null;
 function renderStart() {
   const q = new URLSearchParams(location.hash.slice(1));
   const val = (k) => esc(q.get(k) ?? '');
-  $('#view').className = 'start';
-  $('#view').innerHTML = `<h1>Hey ${val('n') || 'du'}<b>2027 fängt heute an.</b></h1>
-    <form class="paper" data-form="start"><label class="field">Name<input name="name" required value="${val('n')}" autocomplete="given-name"></label>
+  $('#view').innerHTML = `<h1>2027 fängt heute an.</h1><p class="lead">Hallo ${val('n') || 'du'}. Du startest als Lappen, der Rest liegt an dir.</p>
+    <form data-form="start"><label class="field">Name<input name="name" required value="${val('n')}" autocomplete="given-name"></label>
     <div class="fields"><label class="field">Gewicht in kg<input name="kg" required inputmode="decimal" value="${val('kg')}"></label><label class="field">Größe in cm<input name="cm" required inputmode="numeric" value="${val('cm')}"></label><label class="field">Alter<input name="alter" required inputmode="numeric" value="${val('alter')}"></label></div>
     <button type="button" class="photo-pick" data-do="startShot"><i>${icon('camera')}</i><span>Startfoto auswählen</span></button>
-    <div class="pills"><button class="pill dark">Als Lappen starten</button></div></form>
+    <button class="slide"><i>${icon('arrow')}</i>Als Lappen starten${icon('chevrons')}</button></form>
     <p class="note">Alles bleibt auf diesem Gerät. Es gibt kein Konto und keinen Server.</p>`;
 }
 
@@ -412,7 +461,9 @@ async function savePhoto(canvas, day) {
     problem = 'Die Messung hat nicht geklappt. Das Foto ist gespeichert, du kannst es später unter „Alle Fotos“ messen.';
   }
   const photo = { id: crypto.randomUUID(), at: Date.now(), date: day, w: canvas.width, h: canvas.height, blob, cutout: res?.cutout ?? null, metrics: res?.metrics ?? null, anchor: res?.anchor ?? null };
-  return { photo, result: await earn(() => save('photos', photo)), problem: res ? null : problem };
+  const result = await earn(() => save('photos', photo));
+  await ensureFace().catch(console.error);
+  return { photo, result, problem: res ? null : problem };
 }
 
 function photoDone({ photo, result, problem }) {
@@ -420,7 +471,7 @@ function photoDone({ photo, result, problem }) {
   const base = S.photos.find((p) => p.metrics);
   sheet(`${head('Foto gespeichert', result.gain ? `<p>+${result.gain} XP</p>` : '')}
     <p style="margin-top:14px">${problem ?? formText(base, photo)}</p>
-    <div class="pills"><button class="pill dark" data-do="tab" data-arg="fortschritt">Vergleich ansehen</button></div>`);
+    <div class="pills"><button class="pill" data-do="tab" data-arg="fortschritt">Vergleich ansehen</button></div>`);
 }
 
 let shot = null;
@@ -428,7 +479,7 @@ function previewShot(canvas, day = today()) {
   shot = canvas;
   sheet(`${head('Foto speichern')}<form data-form="photo"><img src="${canvas.toDataURL('image/jpeg', 0.8)}" alt="Neues Foto" style="display:block;max-height:46dvh;max-width:100%;margin:16px auto 0;border-radius:22px">
     <label class="field">Datum<input type="date" name="date" value="${day}" max="${today()}" required></label>
-    <div class="pills two"><button type="button" class="pill ghost" data-do="photo">Neu aufnehmen</button><button class="pill dark">Speichern</button></div></form>`);
+    <div class="pills two"><button type="button" class="pill ghost" data-do="photo">Neu aufnehmen</button><button class="pill">Speichern</button></div></form>`);
 }
 
 async function camera(facing = 'environment') {
@@ -460,38 +511,39 @@ function workout() {
     <button class="tick" data-do="tick" aria-pressed="${s.done}" aria-label="Satz ${k + 1} erledigt">${icon('check')}</button></div>`;
   const lastText = (ex) => {
     const l = L.lastSets(S.sessions, ex.name);
-    return l ? `Zuletzt ${l.map((s) => `${s.kg ? `${num(s.kg, 2)} kg × ` : ''}${s.reps}${ex.unit ? ' Sek.' : ''}`).join(', ')}` : 'Zum ersten Mal dabei';
+    return l ? `Zuletzt ${l.map((s) => setText(s, ex.unit)).join(', ')}` : 'Zum ersten Mal dabei';
   };
+  const current = () => d.exercises.findIndex((ex) => ex.sets.some((s) => !s.done));
   const timer = setInterval(() => {
     const el = $('#sheet .rest');
     if (el && d.lastTick) el.textContent = `Pause ${mmss((Date.now() - d.lastTick) / 1000)}`;
   }, 500);
   sheet(
     `${head(esc(d.name))}
-    ${d.exercises.map((ex, i) => `<section class="ex"><h2>${esc(ex.name)}</h2><p class="last">${lastText(ex)}</p>${ex.sets.map((s, k) => setRow(ex, i, s, k)).join('')}<button class="link" data-do="addSet" data-arg="${i}">Satz hinzufügen</button></section>`).join('')}
+    ${d.exercises.map((ex, i) => `<section class="ex"><button class="top" data-do="showMove" aria-label="${esc(ex.name)}, Bewegung zeigen">${fig(ex.name, i, 'thumb', i === current())}<span><h2>${esc(ex.name)}</h2><span class="last">${lastText(ex)}</span></span></button>${ex.sets.map((s, k) => setRow(ex, i, s, k)).join('')}<button class="link" data-do="addSet" data-arg="${i}">Satz hinzufügen</button></section>`).join('')}
     <button class="link" style="align-self:center;margin-top:8px" data-do="discard">Training verwerfen</button>
-    <div class="dock"><span class="rest">${d.lastTick ? 'Pause' : 'Los gehts'}</span><button class="pill" data-do="finish">Training beenden</button></div>`,
-    'full',
+    <div class="dock"><span class="rest">${d.lastTick ? 'Pause' : 'Los gehts'}</span><button class="pill lime" data-do="finish">Training beenden</button></div>`,
+    'light',
     () => clearInterval(timer),
   );
 }
 
-const hero = () => (me() ? `<img class="hero" src="${url(me(), 'cutout')}" alt="">` : '');
-const upBlock = (up) => `<div class="up"><p>Level ${up.index + 1}</p><b>${up.name}</b><p style="margin:10px 0 18px">${up.line}</p></div>`;
+const hero = () => meImg('shape');
+const upBlock = (up) => `<div class="up"><p>Level ${up.index + 1}</p><b>${up.name}</b><p>${up.line}</p></div>`;
 
 function levelUp(up) {
-  sheet(`<div class="done">${hero()}<div class="content">${upBlock(up)}<button class="pill" data-do="close">Weiter</button></div></div>`, 'full');
+  sheet(`<div class="done">${hero()}<div class="content">${upBlock(up)}<div class="pills"><button class="pill lime" data-do="close">Weiter</button></div></div></div>`, 'full');
 }
 
 function sessionDone(s, { gain, up }) {
   const recs = L.records(S.sessions).get(s.id) ?? [];
   const fact = (label, value, hi) => `<div class="fact${hi ? ' hi' : ''}"><span>${label}</span><b>${value}</b></div>`;
   sheet(
-    `<div class="done">${hero()}<div class="content">${up ? upBlock(up) : `<h1 style="margin-bottom:16px">${esc(s.name)}<b>Geschafft.</b></h1>`}
+    `<div class="done">${hero()}<div class="content">${up ? upBlock(up) : `<p>${esc(s.name)}</p><h1>Geschafft.</h1>`}
     <div class="facts">${s.type === 'kraft' ? fact('Volumen', `${num(L.volume(s))} kg`) + fact('Wiederholungen', num(L.reps(s)), true) : fact('Runden', num(s.rounds)) + fact('Am Sack', `${num(s.minutes, 1)} min`, true)}
     ${s.type === 'kraft' ? fact('Dauer', `${num(s.minutes)} min`) : ''}${fact('Verdient', `${gain} XP`)}</div>
     ${recs.length ? `<p class="note"><strong>Neuer Bestwert:</strong> ${recs.map(esc).join(', ')}</p>` : ''}
-    <div class="pills"><button class="pill" data-do="close">Fertig</button></div></div></div>`,
+    <div class="pills"><button class="pill lime" data-do="close">Fertig</button></div></div></div>`,
     'full',
   );
 }
@@ -543,15 +595,15 @@ function boxRun(cfg) {
     }
     if (st.phase === 'ende') return void saveBox(cfg, cfg.rounds).catch(fail);
     $('#sheet').classList.toggle('pause', st.phase === 'pause');
-    $('#sheet .clock b').textContent = mmss(Math.ceil(st.left));
+    $('#sheet .clock b').innerHTML = [...mmss(Math.ceil(st.left))].map((c) => `<i>${c}</i>`).join('');
     $('#sheet .clock span').textContent = st.phase === 'runde' ? `Runde ${st.round} von ${cfg.rounds}` : LABEL[st.phase];
     document.querySelectorAll('#sheet .dots i').forEach((el, i) => el.classList.toggle('on', i < L.boxDone(st)));
   };
   const timer = setInterval(tick, 200);
   document.addEventListener('visibilitychange', lock);
   sheet(
-    `<div class="clock" aria-live="off"><span></span><b></b><div class="dots">${'<i></i>'.repeat(cfg.rounds)}</div></div>
-    <div class="pills two"><button class="pill ghost" data-do="boxToggle">Anhalten</button><button class="pill" data-do="boxStop">Beenden</button></div>`,
+    `<div class="clock" aria-live="off"><canvas class="c4" data-fig="sandsack" data-live aria-hidden="true"></canvas><span></span><b></b><div class="dots">${'<i></i>'.repeat(cfg.rounds)}</div></div>
+    <div class="pills two"><button class="pill ghost" data-do="boxToggle">Anhalten</button><button class="pill lime" data-do="boxStop">Beenden</button></div>`,
     'full',
     () => {
       clearInterval(timer);
@@ -574,6 +626,47 @@ const A = {
     scrollTo(0, 0);
   },
   close: closeSheet,
+  day(i) {
+    S.day = +i;
+    render();
+  },
+  quick() {
+    const item = (color, action, ic, label) => `<button class="c${color}" data-do="${action}"><i>${icon(ic)}</i>${label}</button>`;
+    sheet(`${head('Was steht an?')}<div class="quick">${item(0, S.draft ? 'resume' : 'startNext', 'dumbbell', S.draft ? 'Weiter trainieren' : 'Training')}${item(1, 'box', 'bolt', 'Boxen')}${item(3, 'photo', 'camera', 'Foto')}${item(2, 'weight', 'scale', 'Gewicht')}</div>`);
+  },
+  startNext: () => A.start(L.nextDay(S.plan.days, S.sessions)),
+  exercise(name) {
+    const e = S.plan.days.flatMap((d) => d.exercises).find((x) => x.name === name);
+    const best = L.bestSet(S.sessions, name);
+    const last = L.lastSets(S.sessions, name);
+    sheet(`${head(esc(name), `<p class="sub">${target(e)}</p>`)}${fig(name, name.length, 'stage', true)}
+      <ul class="list" style="margin-top:12px"><li class="line"><span>Bestwert</span><span>${best ? setText(best, e.unit) : 'Noch offen'}</span></li><li class="line"><span>Letztes Mal</span><span>${last ? last.map((s) => setText(s, e.unit)).join(', ') : 'Noch offen'}</span></li></ul>`);
+  },
+  showMove(_, btn) {
+    for (const c of document.querySelectorAll('#sheet canvas[data-live]')) {
+      delete c.dataset.live;
+      paintOne(c);
+    }
+    const c = btn.querySelector('canvas');
+    c.dataset.live = '';
+    paintOne(c);
+  },
+  async face() {
+    const file = await pickFile('#pick');
+    const canvas = await toCanvas(file, 1600);
+    sheet('<div class="busy" role="status">Schneide dein Gesicht aus</div>');
+    try {
+      const { cutFace } = await import('./body.js');
+      const cut = await cutFace(canvas);
+      if (!cut) throw new Error('Kein Gesicht erkannt. Nimm ein Foto von vorn, mit Schultern im Bild.');
+      await setKv('face', { ...cut, selfie: true });
+      await loadLook();
+      sheet(`${head('So siehst du jetzt aus')}${fig('', 0, 'stage', true)}<div class="pills two"><button class="pill ghost" data-do="face">Anderes Foto</button><button class="pill" data-do="close">Passt</button></div>`);
+    } catch (e) {
+      closeSheet();
+      throw e;
+    }
+  },
   async snooze() {
     await setKv('snooze', today());
     render();
@@ -609,6 +702,11 @@ const A = {
     s.done = !s.done;
     if (s.done) S.draft.lastTick = Date.now();
     btn.setAttribute('aria-pressed', s.done);
+    // Übung fertig: die Bewegung läuft bei der nächsten offenen weiter.
+    if (S.draft.exercises[row.dataset.ex].sets.every((x) => x.done)) {
+      const next = S.draft.exercises.findIndex((ex) => ex.sets.some((x) => !x.done));
+      if (next >= 0) A.showMove(null, document.querySelectorAll('#sheet .ex .top')[next]);
+    }
     return saveDraft();
   },
   addSet(i) {
@@ -638,9 +736,9 @@ const A = {
   session(id) {
     const s = S.sessions.find((x) => x.id === id);
     sheet(`${head(esc(s.name))}<form data-form="session" data-id="${id}">
-      ${s.type === 'kraft' ? `<ul class="list" style="margin-top:10px">${s.exercises.map((e) => `<li class="line"><span>${esc(e.name)}<small>${e.sets.map((x) => `${x.kg ? `${num(x.kg, 2)} kg × ` : ''}${x.reps}${e.unit ? ' Sek.' : ''}`).join(', ')}</small></span></li>`).join('')}</ul>` : `<p style="margin-top:10px">${plural(s.rounds, 'Runde', 'Runden')}, ${num(s.minutes, 1)} Minuten am Sack</p>`}
+      ${s.type === 'kraft' ? `<ul class="list" style="margin-top:10px">${s.exercises.map((e) => `<li class="line"><span>${esc(e.name)}<small>${e.sets.map((x) => setText(x, e.unit)).join(', ')}</small></span></li>`).join('')}</ul>` : `<p style="margin-top:10px">${plural(s.rounds, 'Runde', 'Runden')}, ${num(s.minutes, 1)} Minuten am Sack</p>`}
       <label class="field">Datum<input type="date" name="date" value="${s.date}" max="${today()}" required></label>
-      <div class="pills two"><button type="button" class="pill ghost" data-do="delSession" data-arg="${id}">Löschen</button><button class="pill dark">Speichern</button></div></form>`);
+      <div class="pills two"><button type="button" class="pill ghost" data-do="delSession" data-arg="${id}">Löschen</button><button class="pill">Speichern</button></div></form>`);
   },
   async delSession(id) {
     if (!confirm('Einheit löschen? Die XP dafür entfallen.')) return;
@@ -651,14 +749,14 @@ const A = {
   plan() {
     sheet(`${head('Trainingsplan')}<p>Eine Zeile pro Übung, zum Beispiel „Bankdrücken 3x8 60“. Ein Name mit Doppelpunkt beginnt ein neues Training.</p>
       <form data-form="plan"><label class="field">Dein Plan<textarea name="text" required spellcheck="false">${esc(S.plan.own ? L.formatPlan(S.plan.days) : '')}</textarea></label><p id="plan-info" class="note" aria-live="polite"></p>
-      <div class="pills"><button class="pill dark">Plan speichern</button></div></form>`);
+      <div class="pills"><button class="pill">Plan speichern</button></div></form>`);
   },
 
   box() {
     const c = boxCfg();
     sheet(`${head('Sandsack')}<form data-form="box"><div class="fields"><label class="field">Runden<input name="rounds" inputmode="numeric" required value="${c.rounds}"></label><label class="field">Minuten je Runde<input name="work" inputmode="decimal" required value="${num(c.work / 60, 2)}"></label><label class="field">Pause in Sekunden<input name="rest" inputmode="numeric" required value="${c.rest}"></label></div>
       <p class="note">Der Gong kommt über den Lautsprecher. Ist das iPhone stumm geschaltet, bleibt er still.</p>
-      <div class="pills"><button class="pill dark" name="mode" value="run">Uhr starten</button><button class="pill ghost" name="mode" value="log">Ohne Uhr eintragen</button></div></form>`);
+      <div class="pills"><button class="pill" name="mode" value="run">Uhr starten</button><button class="pill ghost" name="mode" value="log">Ohne Uhr eintragen</button></div></form>`);
   },
   boxToggle(_, btn) {
     box.toggle();
@@ -673,16 +771,16 @@ const A = {
 
   weight() {
     const last = S.weights.at(-1);
-    sheet(`${head('Gewicht eintragen')}<form data-form="weight"><div class="fields"><label class="field">Gewicht in kg<input name="kg" inputmode="decimal" required value="${last ? num(last.kg, 1) : ''}"></label><label class="field">Datum<input type="date" name="date" value="${today()}" max="${today()}" required></label></div><div class="pills"><button class="pill dark">Speichern</button></div></form>`);
+    sheet(`${head('Gewicht')}${weightChart()}<form data-form="weight"><div class="fields"><label class="field">Gewicht in kg<input name="kg" inputmode="decimal" required value="${last ? num(last.kg, 1) : ''}"></label><label class="field">Datum<input type="date" name="date" value="${today()}" max="${today()}" required></label></div><div class="pills"><button class="pill">Speichern</button></div></form>`);
   },
 
   goal() {
     const g = S.goal;
-    sheet(`${head('Dein Ziel')}<form data-form="goal"><label class="field">Was willst du erreichen?<textarea class="short" name="text" required>${esc(g?.text ?? '')}</textarea></label><div class="fields"><label class="field">Zielgewicht in kg<input name="kg" inputmode="decimal" placeholder="freiwillig" value="${g?.kg ? num(g.kg, 1) : ''}"></label><label class="field">Bis wann<input type="date" name="until" required value="${g?.until ?? '2027-12-31'}"></label></div><div class="pills"><button class="pill dark">Ziel speichern</button></div></form>`);
+    sheet(`${head('Dein Ziel')}<form data-form="goal"><label class="field">Was willst du erreichen?<textarea class="short" name="text" required>${esc(g?.text ?? '')}</textarea></label><div class="fields"><label class="field">Zielgewicht in kg<input name="kg" inputmode="decimal" placeholder="freiwillig" value="${g?.kg ? num(g.kg, 1) : ''}"></label><label class="field">Bis wann<input type="date" name="until" required value="${g?.until ?? '2027-12-31'}"></label></div><div class="pills"><button class="pill">Ziel speichern</button></div></form>`);
   },
   profile() {
     const p = S.profile;
-    sheet(`${head('Profil')}<form data-form="profile"><label class="field">Name<input name="name" required value="${esc(p.name)}"></label><div class="fields"><label class="field">Größe in cm<input name="cm" inputmode="numeric" required value="${p.cm}"></label><label class="field">Alter<input name="alter" inputmode="numeric" required value="${p.alter}"></label></div><div class="pills"><button class="pill dark">Speichern</button></div></form>`);
+    sheet(`${head('Profil')}<form data-form="profile"><label class="field">Name<input name="name" required value="${esc(p.name)}"></label><div class="fields"><label class="field">Größe in cm<input name="cm" inputmode="numeric" required value="${p.cm}"></label><label class="field">Alter<input name="alter" inputmode="numeric" required value="${p.alter}"></label></div><div class="pills"><button class="pill">Speichern</button></div></form>`);
   },
 
   async startShot(_, btn) {
@@ -692,7 +790,7 @@ const A = {
   },
   photo() {
     sheet(`${head('Neues Foto')}<p>Gleicher Ort, gleiches Licht, gleicher Abstand. Arme locker, Schultern und Hüfte im Bild. So misst die App am genauesten.${S.photos.length ? ' Dein letztes Foto liegt in der Kamera als Vorlage über dem Bild.' : ''}</p>
-      <div class="pills"><button class="pill dark" data-do="camera">${icon('camera')}Kamera öffnen</button><button class="pill ghost" data-do="library">Aus Fotos auswählen</button></div>`);
+      <div class="pills"><button class="pill" data-do="camera">${icon('camera')}Kamera öffnen</button><button class="pill ghost" data-do="library">Aus Fotos auswählen</button></div>`);
   },
   camera,
   async library() {
@@ -713,7 +811,7 @@ const A = {
     const p = S.photos.find((x) => x.id === id);
     sheet(`${head(date(p.date))}<img src="${url(p)}" alt="Foto vom ${date(p.date)}" style="display:block;max-height:58dvh;max-width:100%;margin:16px auto 0;border-radius:22px">
       ${p.ai ? `<p style="margin-top:14px;white-space:pre-line">${esc(p.ai)}</p>` : ''}
-      <div class="pills">${p.metrics ? '' : `<button class="pill dark" data-do="remeasure" data-arg="${id}">Foto messen</button>`}<button class="pill ghost" data-do="judge" data-arg="${id}">Claude um Einschätzung bitten</button><button class="pill ghost" data-do="delPhoto" data-arg="${id}">Foto löschen</button></div>`);
+      <div class="pills">${p.metrics ? '' : `<button class="pill" data-do="remeasure" data-arg="${id}">Foto messen</button>`}<button class="pill ghost" data-do="judge" data-arg="${id}">Claude um Einschätzung bitten</button><button class="pill ghost" data-do="delPhoto" data-arg="${id}">Foto löschen</button></div>`);
   },
   async remeasure(id) {
     const p = S.photos.find((x) => x.id === id);
@@ -766,7 +864,7 @@ const A = {
   },
   key() {
     sheet(`${head('Claude-Einschätzung')}<p>Die App misst Schultern und Taille selbst, direkt auf dem Handy. Claude beurteilt zusätzlich, was sich sichtbar verändert hat.</p><p style="margin-top:10px">Dafür brauchst du einen API-Schlüssel von platform.claude.com. Beim Tippen auf „Einschätzung“ gehen dein Startfoto, das vorherige und das aktuelle Foto an Anthropic.</p>
-      <form data-form="key"><label class="field">API-Schlüssel<input name="key" type="password" autocomplete="off" placeholder="sk-ant-…" ${S.key ? '' : 'required'}></label><div class="pills${S.key ? ' two' : ''}">${S.key ? '<button type="button" class="pill ghost" data-do="delKey">Entfernen</button>' : ''}<button class="pill dark">Speichern</button></div></form>`);
+      <form data-form="key"><label class="field">API-Schlüssel<input name="key" type="password" autocomplete="off" placeholder="sk-ant-…" ${S.key ? '' : 'required'}></label><div class="pills${S.key ? ' two' : ''}">${S.key ? '<button type="button" class="pill ghost" data-do="delKey">Entfernen</button>' : ''}<button class="pill">Speichern</button></div></form>`);
   },
   async delKey() {
     await setKv('key', null);
@@ -787,13 +885,14 @@ const A = {
       closeSheet();
       toast('Sicherung erstellt.');
     };
-    sheet(`${head('Sicherung ist fertig')}<p>${num(file.size / 1e6, 1)} MB mit allen Fotos, Trainings und Werten. Leg sie am besten in iCloud Drive ab.</p><div class="pills"><button class="pill dark" data-do="shareBackup">Sicherung speichern</button></div>`);
+    sheet(`${head('Sicherung ist fertig')}<p>${num(file.size / 1e6, 1)} MB mit allen Fotos, Trainings und Werten. Leg sie am besten in iCloud Drive ab.</p><div class="pills"><button class="pill" data-do="shareBackup">Sicherung speichern</button></div>`);
   },
   async restore() {
     const file = await pickFile('#restore');
     if (!confirm('Aktuellen Stand durch die Sicherung ersetzen?')) return;
     await db.importAll(file);
     await loadState();
+    await loadLook();
     render();
     toast('Sicherung eingespielt.');
   },
@@ -915,5 +1014,11 @@ document.addEventListener('visibilitychange', () => {
 });
 
 await loadState();
+await loadLook();
 render();
-navigator.serviceWorker?.register('sw.js').catch(console.error);
+ensureFace().catch(console.error);
+if (navigator.serviceWorker) {
+  // Neue Version sofort zeigen, aber nie mitten in einem Training oder Formular.
+  if (navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => $('#sheet').open || location.reload());
+  navigator.serviceWorker.register('sw.js').catch(console.error);
+}

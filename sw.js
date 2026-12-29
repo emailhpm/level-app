@@ -1,8 +1,8 @@
-const VERSION = '46dd6cadf9';
+const VERSION = 'dcc9e726fb';
 const SHELL = 'level-' + VERSION;
 // Die Mess-Engine ist groß und ändert sich nicht mit der App, deshalb ein eigener Cache ohne Version.
 const ENGINE = 'level-engine-1.5.0';
-const FILES = ['./', 'css/app.css', 'js/app.js', 'js/logic.js', 'js/db.js', 'js/body.js', 'js/ai.js', 'fonts/urbanist-latin-wght-normal.woff2', 'fonts/urbanist-latin-wght-italic.woff2', 'icons/icon-180.png'];
+const FILES = ['./', 'css/app.css', 'js/app.js', 'js/logic.js', 'js/db.js', 'js/figure.js', 'js/body.js', 'js/ai.js', 'fonts/mona-sans-latin-wdth-normal.woff2', 'icons/icon-180.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(

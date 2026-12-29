@@ -151,6 +151,13 @@ export function nextDay(plan, sessions) {
   return last ? (plan.findIndex((d) => d.name === last.name) + 1) % plan.length : 0;
 }
 
+/** Stärkster je geschaffter Satz dieser Übung. */
+export const bestSet = (sessions, name) =>
+  sessions
+    .filter((s) => s.type === 'kraft')
+    .flatMap((s) => s.exercises.filter((e) => key(e.name) === key(name)).flatMap((e) => e.sets))
+    .reduce((best, s) => (!best || strength(s) > strength(best) ? s : best), null);
+
 /** Sätze der letzten Einheit mit dieser Übung, als Vorbelegung. */
 export function lastSets(sessions, name) {
   for (const s of [...sessions].sort(byDate).reverse()) {

@@ -90,6 +90,12 @@ test('Rotation: nach A kommt B, unbekannte Einheiten zählen nicht', () => {
   expect(L.nextDay(days, [lift('2027-01-04'), lift('2027-01-06', 60, 8, 'B')])).toBe(0);
 });
 
+test('Bester Satz: schwerer geschätzter Maximalwert gewinnt, Schreibweise egal', () => {
+  const s = [lift('2027-01-04', 60, 8), lift('2027-01-06', 70, 3), lift('2027-01-08', 62.5, 8)];
+  expect(L.bestSet(s, 'bankdrücken ')).toEqual({ kg: 62.5, reps: 8 });
+  expect(L.bestSet(s, 'Rudern')).toBeNull();
+});
+
 test('Rundenuhr: Vorlauf, Wechsel und keine Pause nach der letzten Runde', () => {
   const cfg = { rounds: 2, work: 180, rest: 60 };
   expect(L.boxPhase(cfg, -3)).toEqual({ phase: 'bereit', round: 1, left: 3 });
