@@ -241,7 +241,7 @@ function moodLine() {
 
 const range = (min, max) => (min ? `${min}–${max}` : max);
 const target = (e) => `${e.setsMin ? `${e.setsMin}–` : ''}${plural(e.sets, 'Satz', 'Sätze')} × ${e.reps ? range(e.repsMin, e.reps) : 'Maximum'}${e.unit ? ' Sekunden' : ''}`;
-const faceImg = () => (pic('portrait') ? `<img class="portrait" src="${pic('portrait')}" alt="">` : S.face?.src ? `<img src="${S.face.src}" alt="">` : esc(S.profile.name[0] ?? ''));
+const faceImg = () => (pic('portrait') ? `<img class="portrait" decoding="sync" src="${pic('portrait')}" alt="">` : S.face?.src ? `<img src="${S.face.src}" alt="">` : esc(S.profile.name[0] ?? ''));
 const hours = (min) => (min < 60 ? `${num(min)} min` : `${Math.floor(min / 60)}:${String(Math.round(min % 60)).padStart(2, '0')} h`);
 const nextName = () => S.plan.days[L.nextDay(S.plan.days, S.sessions)].name;
 
@@ -269,7 +269,7 @@ function mountain() {
   return `<button class="berg" data-do="tab" data-arg="ich" data-n="${n}"><span class="view"><img class="bg" src="img/berg.webp" alt="">
     <svg viewBox="0 0 1122 1402" aria-hidden="true"><path class="way" d="${trailPath}"/><path class="gone" d="${trailPath}"/><g class="camps"></g>
       <g class="flag" transform="translate(866 392)"><path d="M0 0V-92" stroke="#fff" stroke-width="7" stroke-linecap="round"/><path class="cloth" d="M3-90C30-104 48-76 82-90V-46C48-32 30-60 3-46Z"/></g></svg>
-    <span class="climber${climber ? '' : ' pin'}">${climber ? `<img src="${climber}" alt="">` : faceImg()}</span>
+    <span class="climber${climber ? '' : ' pin'}">${climber ? `<img decoding="sync" src="${climber}" alt="">` : faceImg()}</span>
     <span class="snow">${'<i></i>'.repeat(14)}</span>
     <span class="txt"><small>Level ${lv.index + 1}</small><b>${lv.name}</b><span><strong>${n}</strong> von ${GOAL.visits}</span></span></span>
     <span class="foot"><span>${lv.next ? `Noch ${lv.missing} bis ${lv.next.name}` : 'Du stehst auf dem Gipfel'}</span><span class="lead">${lead > 0 ? `${lead} Vorsprung` : lead < 0 ? `${-lead} Rückstand` : 'Genau im Plan'}</span></span></button>`;
