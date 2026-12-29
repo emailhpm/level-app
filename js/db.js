@@ -3,7 +3,7 @@
 const STORES = { kv: 'k', sessions: 'id', weights: 'date', photos: 'id' };
 const LISTS = ['sessions', 'weights', 'photos'];
 /** Einstellungen, die in die Sicherung gehören. Der KI-Schlüssel fehlt absichtlich. */
-const BACKUP_KV = ['profile', 'goal', 'plan', 'face'];
+const BACKUP_KV = ['profile', 'plan', 'face'];
 
 const wrap = (req) =>
   new Promise((ok, no) => {

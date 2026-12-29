@@ -1,21 +1,28 @@
-// Reine Rechenlogik ohne DOM und Speicher. XP werden immer aus den Einträgen abgeleitet, nie gespeichert.
+// Reine Rechenlogik ohne DOM und Speicher. Stände werden immer aus den Einträgen abgeleitet, nie gespeichert.
 
+/** Die Ziele für 2027. */
+export const GOAL = { visits: 100, until: '2027-12-31', week: 2, boxMinutes: 30 };
+
+/** Kraftziele. `each`: Wiederholungen in jedem Satz, `total`: Summe über alle Sätze, `start`: Stand beim Festlegen. */
+export const CHALLENGES = {
+  klimmzug: { name: 'Klimmzüge', title: '3 × 15 Klimmzüge', sets: 3, each: 15, start: 0 },
+  situp: { name: 'Sit-ups', title: '150 Sit-ups', sets: 4, total: 150, start: 100 },
+};
+
+/** Level nach Gym-Besuchen. Das letzte Level ist das Jahresziel. */
 export const LEVELS = [
-  { name: 'Lappen', xp: 0, line: 'Hier fängt jeder an.' },
-  { name: 'Frischling', xp: 500, line: 'Die Matte kennt deinen Namen.' },
-  { name: 'Dranbleiber', xp: 1500, line: 'Ausreden sind ausverkauft.' },
-  { name: 'Stammgast', xp: 3500, line: 'Am Empfang nickt man dir zu.' },
-  { name: 'Sparringspartner', xp: 6000, line: 'Der Sandsack hat Respekt.' },
-  { name: 'Kante', xp: 9000, line: 'T-Shirts sitzen plötzlich anders.' },
-  { name: 'Maschine', xp: 12500, line: 'Läuft auch bei Regen.' },
-  { name: 'Tier', xp: 17000, line: 'Andere fragen dich nach Tipps.' },
-  { name: 'Champion', xp: 22000, line: 'Gürtel verdient.' },
-  { name: 'Legende', xp: 28000, line: 'Der Lappen ist Geschichte.' },
+  { name: 'Lappen', visits: 0, line: 'Hier fängt jeder an.' },
+  { name: 'Frischling', visits: 3, line: 'Die Matte kennt deinen Namen.' },
+  { name: 'Dranbleiber', visits: 8, line: 'Ausreden sind ausverkauft.' },
+  { name: 'Stammgast', visits: 15, line: 'Am Empfang nickt man dir zu.' },
+  { name: 'Sparringspartner', visits: 25, line: 'Der Sandsack hat Respekt.' },
+  { name: 'Kante', visits: 37, line: 'T-Shirts sitzen plötzlich anders.' },
+  { name: 'Maschine', visits: 50, line: 'Läuft auch bei Regen.' },
+  { name: 'Tier', visits: 65, line: 'Andere fragen dich nach Tipps.' },
+  { name: 'Champion', visits: 82, line: 'Gürtel verdient.' },
+  { name: 'Legende', visits: GOAL.visits, line: 'Der Lappen ist Geschichte.' },
 ];
 
-export const XP = { kraft: 100, boxen: 60, woche3: 100, woche4: 100, rekord: 20, foto: 50, gewicht: 10, ziel: 100, form: 250 };
-export const WEEK_GOAL = 3;
-export const WEEK_TOP = 4;
 /** Unterhalb dieser relativen Änderung ist ein Unterschied zwischen zwei Fotos Messrauschen. */
 export const FORM_NOISE = 0.03;
 
@@ -31,91 +38,80 @@ export const daysBetween = (a, b) => Math.round((new Date(`${b}T12:00`) - new Da
 export const weekOf = (day) => addDays(day, -((new Date(`${day}T12:00`).getDay() + 6) % 7));
 
 const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
-const key = (name) => name.trim().toLowerCase();
-/** Satzstärke zum Vergleichen: geschätztes Maximum, ohne Gewicht zählen nur die Wiederholungen. */
-const strength = (s) => (s.kg > 0 ? s.kg * (1 + s.reps / 30) : s.reps / 1000);
+/** Trainings und Boxen sind Gym-Besuche, Versuche für Kraftziele nicht. */
+export const isVisit = (s) => s.type === 'kraft' || s.type === 'boxen';
+const isFullBox = (s) => s.type === 'boxen' && s.minutes >= GOAL.boxMinutes;
 
-export function levelFor(xp) {
-  let i = LEVELS.length - 1;
-  while (LEVELS[i].xp > xp) i--;
+/** Gym-Besuche bis zum Zieldatum. Training und Boxen am selben Tag sind ein Besuch. */
+export const visits = (sessions) => new Set(sessions.filter((s) => isVisit(s) && s.date <= GOAL.until).map((s) => s.date)).size;
+
+export function levelFor(n) {
+  const i = LEVELS.findLastIndex((l) => l.visits <= n);
   const next = LEVELS[i + 1] ?? null;
-  return {
-    index: i,
-    ...LEVELS[i],
-    next,
-    missing: next ? next.xp - xp : 0,
-    progress: next ? (xp - LEVELS[i].xp) / (next.xp - LEVELS[i].xp) : 1,
-  };
+  return { index: i, ...LEVELS[i], next, missing: next ? next.visits - n : 0 };
 }
 
-/** Namen der Übungen je Einheit (id), in denen der bisherige Bestwert übertroffen wurde. */
-export function records(sessions) {
-  const best = new Map();
-  const out = new Map();
-  for (const s of [...sessions].sort(byDate)) {
-    if (s.type !== 'kraft') continue;
-    const hits = [];
-    for (const ex of s.exercises) {
-      const top = Math.max(0, ...ex.sets.map(strength));
-      const old = best.get(key(ex.name));
-      if (old !== undefined && top > old + 1e-9) hits.push(ex.name);
-      if (old === undefined || top > old) best.set(key(ex.name), top);
-    }
-    if (hits.length) out.set(s.id, hits);
-  }
-  return out;
+/** Was bis zum Zieldatum noch fehlt und wie viele Besuche pro Woche das im Schnitt sind. */
+export function pace(sessions, today) {
+  const missing = Math.max(0, GOAL.visits - visits(sessions));
+  const weeks = Math.max(1, (daysBetween(today, GOAL.until) + 1) / 7);
+  return { missing, perWeek: missing / weeks };
 }
 
-/** Bestätigte Form-Stufen: ein Gewinn zählt erst, wenn zwei Fotos in Folge ihn zeigen. */
-export function formSteps(photos) {
-  const v = [...photos].sort(byDate).filter((p) => p.metrics).map((p) => p.metrics.v);
-  let confirmed = 0;
-  for (let i = 1; i + 1 < v.length; i++) confirmed = Math.max(confirmed, Math.min(v[i], v[i + 1]));
-  return confirmed ? Math.max(0, Math.floor((confirmed / v[0] - 1) / FORM_NOISE + 1e-9)) : 0;
+export function weekStats(sessions, day) {
+  const start = weekOf(day);
+  const end = addDays(start, 6);
+  const own = sessions.filter((s) => isVisit(s) && s.date >= start && s.date <= end);
+  const count = new Set(own.map((s) => s.date)).size;
+  const boxed = own.some(isFullBox);
+  return { visits: count, boxed, done: count >= GOAL.week && boxed };
 }
 
-export function score({ sessions, weights, photos, goal }) {
-  const days = { kraft: new Set(), boxen: new Set() };
-  for (const s of sessions) days[s.type].add(s.date);
-  const perWeek = new Map();
-  for (const d of days.kraft) perWeek.set(weekOf(d), (perWeek.get(weekOf(d)) ?? 0) + 1);
-  let wochen = 0;
-  for (const n of perWeek.values()) wochen += (n >= WEEK_GOAL ? XP.woche3 : 0) + (n >= WEEK_TOP ? XP.woche4 : 0);
-  const weeks = (list) => new Set(list.map((x) => weekOf(x.date))).size;
-  const parts = {
-    kraft: days.kraft.size * XP.kraft,
-    boxen: days.boxen.size * XP.boxen,
-    wochen,
-    rekorde: records(sessions).size * XP.rekord,
-    fotos: weeks(photos) * XP.foto,
-    form: formSteps(photos) * XP.form,
-    gewicht: weeks(weights) * XP.gewicht,
-    ziel: goal ? XP.ziel : 0,
-  };
-  return { total: Object.values(parts).reduce((a, b) => a + b, 0), parts };
-}
-
-export function weekStats(sessions, today) {
-  const start = weekOf(today);
-  const days = Array.from({ length: 7 }, (_, i) => {
-    const date = addDays(start, i);
-    const on = sessions.filter((s) => s.date === date);
-    return { date, kraft: on.some((s) => s.type === 'kraft'), boxen: on.some((s) => s.type === 'boxen') };
-  });
-  return { days, kraft: days.filter((d) => d.kraft).length, boxen: days.filter((d) => d.boxen).length };
-}
-
-/** Wochen in Folge mit erreichtem Ziel. Die laufende Woche zählt mit, bricht die Serie aber nicht. */
-export function streak(sessions, today) {
+/** Wochen in Folge, die `ok` erfüllen. Die laufende Woche zählt mit, bricht die Serie aber nicht. */
+export function streak(sessions, today, ok = (w) => w.done) {
   let start = weekOf(today);
-  let n = 0;
-  if (weekStats(sessions, start).kraft >= WEEK_GOAL) n++;
-  for (start = addDays(start, -7); weekStats(sessions, start).kraft >= WEEK_GOAL; start = addDays(start, -7)) n++;
+  let n = ok(weekStats(sessions, start)) ? 1 : 0;
+  for (start = addDays(start, -7); ok(weekStats(sessions, start)); start = addDays(start, -7)) n++;
   return n;
 }
 
-export const volume = (s) => s.exercises.reduce((a, ex) => a + ex.sets.reduce((b, x) => b + (ex.unit ? 0 : x.kg * x.reps), 0), 0);
-export const reps = (s) => s.exercises.reduce((a, ex) => a + ex.sets.reduce((b, x) => b + (ex.unit ? 0 : x.reps), 0), 0);
+export function boxStats(sessions, today) {
+  const own = sessions.filter((s) => s.type === 'boxen');
+  const start = weekOf(today);
+  return {
+    count: own.length,
+    minutes: own.reduce((n, s) => n + s.minutes, 0),
+    streak: streak(sessions, today, (w) => w.boxed),
+    weeks: Array.from({ length: 8 }, (_, i) => {
+      const week = addDays(start, (i - 7) * 7);
+      return { week, minutes: own.filter((s) => weekOf(s.date) === week).reduce((n, s) => n + s.minutes, 0) };
+    }),
+  };
+}
+
+/** Versuche für ein Kraftziel der Reihe nach, mit Anteil am Ziel. Bei `each` gleicht ein starker Satz schwächere nicht aus. */
+export function attempts(sessions, type) {
+  const c = CHALLENGES[type];
+  const sum = (sets) => sets.reduce((n, r) => n + r, 0);
+  return sessions
+    .filter((s) => s.type === type)
+    .sort(byDate)
+    .map((s) => {
+      const share = c.each ? sum(s.sets.slice(0, c.sets).map((r) => Math.min(r, c.each))) / (c.sets * c.each) : Math.min(1, sum(s.sets) / c.total);
+      return { ...s, share, total: sum(s.sets), done: share === 1 };
+    });
+}
+
+export const addMonths = (month, n) => {
+  const [y, m] = month.split('-').map(Number);
+  return toDay(new Date(y, m - 1 + n, 1, 12)).slice(0, 7);
+};
+/** Tage eines Monats ('2027-01') mit führenden null bis zum ersten Wochentag, Montag zuerst. */
+export function monthGrid(month) {
+  const first = `${month}-01`;
+  const days = daysBetween(first, `${addMonths(month, 1)}-01`);
+  return [...Array(daysBetween(weekOf(first), first)).fill(null), ...Array.from({ length: days }, (_, i) => addDays(first, i))];
+}
 
 /* Trainingsplan als Text: „Name (Zusatz):“ beginnt ein Training, „Aufwärmen: …“ gehört dazu, jede weitere Zeile ist
    eine Übung wie „Bankdrücken (Maschine) 4x6-10 60“. Sätze und Wiederholungen dürfen Bereiche sein, „max“ heißt bis zum Maximum. */
@@ -171,45 +167,13 @@ export function formatPlan(plan) {
   return plan.map((d) => [`${named(d)}:`, ...(d.warmup ? [`Aufwärmen: ${d.warmup}`] : []), ...d.exercises.map(row)].join('\n')).join('\n\n');
 }
 
-/** Steigerungsregel: Waren zuletzt alle geplanten Sätze am oberen Ende des Bereichs, ist mehr Gewicht dran. */
-export const canAddWeight = (e, last) => !!(e.reps && last && last.length >= (e.setsMin ?? e.sets) && last.every((s) => s.kg > 0 && s.reps >= e.reps));
-
 /** Nächstes Training in der Rotation nach der letzten Krafteinheit, die im Plan steht. */
 export function nextDay(plan, sessions) {
   const last = [...sessions].sort(byDate).filter((s) => s.type === 'kraft' && plan.some((d) => d.name === s.name)).at(-1);
   return last ? (plan.findIndex((d) => d.name === last.name) + 1) % plan.length : 0;
 }
 
-/** Stärkster je geschaffter Satz dieser Übung. */
-export const bestSet = (sessions, name) =>
-  sessions
-    .filter((s) => s.type === 'kraft')
-    .flatMap((s) => s.exercises.filter((e) => key(e.name) === key(name)).flatMap((e) => e.sets))
-    .reduce((best, s) => (!best || strength(s) > strength(best) ? s : best), null);
-
-/** Sätze der letzten Einheit mit dieser Übung, als Vorbelegung. */
-export function lastSets(sessions, name) {
-  for (const s of [...sessions].sort(byDate).reverse()) {
-    const ex = s.type === 'kraft' && s.exercises.find((e) => key(e.name) === key(name));
-    if (ex) return ex.sets;
-  }
-  return null;
-}
-
 export function compareForm(base, cur) {
   const rel = (k) => cur[k] / base[k] - 1;
   return { schulter: rel('schulter'), taille: rel('taille'), v: rel('v') };
 }
-
-/** Stand der Rundenuhr nach `t` Sekunden. Negative Zeit ist der Vorlauf, nach der letzten Runde gibt es keine Pause. */
-export function boxPhase({ rounds, work, rest }, t) {
-  if (t < 0) return { phase: 'bereit', round: 1, left: -t };
-  const cycle = work + rest;
-  if (t >= rounds * cycle - rest) return { phase: 'ende', round: rounds, left: 0 };
-  const i = Math.floor(t / cycle);
-  const into = t - i * cycle;
-  return into < work ? { phase: 'runde', round: i + 1, left: work - into } : { phase: 'pause', round: i + 1, left: cycle - into };
-}
-
-/** Voll geboxte Runden in diesem Stand. */
-export const boxDone = (st) => (st.phase === 'bereit' ? 0 : st.phase === 'runde' ? st.round - 1 : st.round);
