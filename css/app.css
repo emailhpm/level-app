@@ -107,7 +107,7 @@ h2 { font-weight: 650; font-size: 19px; line-height: 1.2; letter-spacing: -.015e
 @keyframes spark { 0% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translate(var(--x), calc(var(--y) * 1.7)) scale(.3); } }
 
 /* Berg */
-.berg { position: relative; display: block; width: 100%; margin-top: 10px; border-radius: 34px; background: var(--ink); color: #fff; overflow: hidden; }
+.berg { position: relative; display: block; width: 100%; margin-bottom: 10px; border-radius: 34px; background: var(--ink); color: #fff; overflow: hidden; }
 .berg .view { position: relative; display: block; aspect-ratio: 1122 / 1402; }
 .berg .bg, .berg > .view > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .berg path { fill: none; }

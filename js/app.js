@@ -172,6 +172,7 @@ async function unlog(s) {
   if (s.exercises?.length && !confirm('In dieser Einheit stehen aufgeschriebene Gewichte. Trotzdem löschen?')) return;
   await db.del('sessions', s.id);
   S.sessions = S.sessions.filter((x) => x.id !== s.id);
+  S.burn = null;
 }
 /** Lässt den Kalendertag nach dem nächsten Zeichnen einmal auflodern. */
 const ignite = (day) => Object.assign(S, { burn: day, month: day.slice(0, 7) });
@@ -276,8 +277,8 @@ function mountain() {
     <span class="foot"><span>${lv.next ? `Noch ${lv.missing} bis ${lv.next.name}` : 'Du stehst auf dem Gipfel'}</span><span class="lead">${lead > 0 ? `${lead} Vorsprung` : lead < 0 ? `${-lead} Rückstand` : 'Genau im Plan'}</span></span></button>`;
 }
 
-/** Setzt Lager und Figur auf den Weg. Neue Besuche klettert die Figur, sobald der Berg zu sehen ist. */
-function climb(root) {
+/** Setzt Lager und Figur auf den Weg. Neue Besuche klettert die Figur, sobald der Berg zu sehen ist, mit `wait` noch nicht. */
+function climb(root, wait = false) {
   const card = root.querySelector('.berg');
   if (!card) return;
   const way = card.querySelector('.gone');
@@ -301,6 +302,7 @@ function climb(root) {
   };
   const from = Math.min(S.seen, n);
   place(from);
+  if (wait) return;
   if (from === n) return void (S.seen !== n && setKv('seen', n));
   const eye = new IntersectionObserver(([e]) => {
     if (!e.isIntersecting) return;
@@ -374,10 +376,10 @@ function photoCard() {
 const VIEWS = {
   heute() {
     return `<header class="hello"><div><p class="sub">Hallo ${esc(S.profile.name)}</p><h1>${moodLine()}</h1></div><button class="avatar" data-do="tab" data-arg="ich" aria-label="Dein Profil">${faceImg()}</button></header>
+      ${mountain()}
       ${todayCard()}
       ${reviewCard()}
       ${calendar()}
-      ${mountain()}
       ${photoCard()}
       ${shortcuts()}
       ${S.figures ? '' : '<article class="card"><h2>Deine neuen Figuren laden</h2><p>Die Datei „Level Figuren.json“ liegt in iCloud Drive. Einmal auswählen, dann machst du alle Übungen selbst vor und dein Startfoto ist gesetzt.</p><div class="pills"><button class="pill" data-do="loadFigures">Datei auswählen</button></div></article>'}
@@ -526,6 +528,25 @@ function weightChart() {
     <text x="${pad - 6}" y="${H - 2}">${shortDate(pts[0].date)}</text>${pts.length > 1 ? `<text x="${W - pad + 6}" y="${H - 2}" text-anchor="end">${shortDate(last.date)}</text>` : ''}</svg>`;
 }
 
+let burnTimer;
+/** Erst lodert der Tag im Kalender auf, dann geht es hoch zum Berg und die Figur klettert weiter. */
+function celebrate(v) {
+  v.querySelector('.fire')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  clearTimeout(burnTimer);
+  burnTimer = setTimeout(() => {
+    S.burn = null;
+    const fire = v.querySelector('.fire');
+    if (fire) fire.outerHTML = icon('flame');
+    if (S.month === today().slice(0, 7)) S.month = null;
+    // Woanders unterwegs? Dann klettert die Figur, sobald der Berg wieder zu sehen ist.
+    if (S.tab !== 'heute' || $('#sheet').open) return;
+    const cal = v.querySelector('.cal').getBoundingClientRect();
+    const up = L.visits(S.sessions) > S.seen && cal.top < innerHeight && cal.bottom > 0;
+    climb(v);
+    if (up) scrollTo({ top: 0, behavior: 'smooth' });
+  }, 2600);
+}
+
 function render() {
   const v = $('#view');
   const tabs = $('#tabs');
@@ -542,16 +563,8 @@ function render() {
   const done = !!on(today(), 'kraft');
   tabs.innerHTML = `${tab('heute', 'home', 'Heute')}${tab('training', 'dumbbell', 'Training')}<button class="main" data-do="check" aria-pressed="${done}" aria-label="Training heute abhaken">${icon('check')}</button>${tab('boxen', 'bolt', 'Boxen')}${tab('erfolge', 'chart', 'Erfolge')}`;
   paint(v);
-  climb(v);
-  if (S.burn) {
-    // Einmal auflodern, danach bleibt die kleine Flamme.
-    setTimeout(() => {
-      S.burn = null;
-      const fire = v.querySelector('.fire');
-      if (fire) fire.outerHTML = icon('flame');
-      if (S.month === today().slice(0, 7)) S.month = null;
-    }, 2600);
-  }
+  climb(v, !!S.burn);
+  if (S.burn && S.tab === 'heute' && !$('#sheet').open) celebrate(v);
 }
 
 /* ---------- Start ---------- */
@@ -809,7 +822,6 @@ const A = {
     if (done) await save('sessions', { ...done, name });
     else await log({ type: 'kraft', name: name ?? nextName(), date: today() }, `${name ?? nextName()} abgehakt.`);
     render();
-    scrollTo({ top: 0, behavior: 'smooth' });
   },
   month(n) {
     S.month = L.addMonths(S.month ?? today().slice(0, 7), +n);
@@ -836,7 +848,6 @@ const A = {
     else if (old) await save('sessions', { ...old, name });
     else if (type === 'pause') await save('sessions', { id: crypto.randomUUID(), at: Date.now(), type, name: 'Ausfall', date: day });
     else await log(type === 'kraft' ? { type, name, date: day } : { type, name: 'Boxen', date: day, minutes: GOAL.boxMinutes });
-    if (type === 'boxen' && old) S.burn = null;
     if (level().index > before) return;
     // Eingetragenes gleich im Kalender zeigen, Entferntes und Ausfall im Blatt lassen.
     if (S.burn === day) closeSheet();
