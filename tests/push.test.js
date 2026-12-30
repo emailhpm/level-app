@@ -21,8 +21,8 @@ test('Dienstag und Donnerstag Kraft, Samstag Boxen, sonst Ruhe', () => {
 test('Keine Trainingserinnerung nach dem Abhaken, bei geschafftem Wochenziel und an Ausfalltagen', () => {
   expect(message(state(...before, kraft(DI)), DI)).toBeNull();
   expect(message(state(...before, kraft(MO), kraft(MI), box(DI)), DO)).toBeNull();
-  expect(message({ ...state(...before, pause(DI)), photo: DI }, DI)).toBeNull();
-  expect(message({ ...state(...before, pause(DI)), photo: DI }, MI).title).toBe('Zeit für dein Foto');
+  expect(message({ ...state(...before, pause(DI)), plan: DI }, DI)).toBeNull();
+  expect(message({ ...state(...before, pause(DI)), plan: DI }, MI).title).toBe('Zeit für einen neuen Plan');
 });
 
 test('Fehlt nur noch Boxen, geht es auch donnerstags ums Boxen, und samstags um Kraft, wenn schon geboxt wurde', () => {
@@ -47,14 +47,22 @@ test('Nach sieben Tagen kommt genau ein Weckruf, bei Krankheit keiner', () => {
   expect(message(state(kraft('2026-12-30'), pause(MO), pause(DI)), MI)).toBeNull();
 });
 
-test('Höchstens eine Mitteilung am Tag: Foto und Plan hängen sich an, danach eine Woche Ruhe', () => {
-  const s = { ...state(kraft(DO), box(SA)), photo: '2027-01-12', plan: '2027-01-12' };
+test('Nach dem Training erinnert Level ans Foto, wenn es fehlt, sonst nicht', () => {
+  expect(message({ ...state(...before, kraft(MO)), photo: '2027-01-02' }, MO).title).toBe('Dein Foto fehlt noch');
+  expect(message({ ...state(...before, box(MO)), photo: '' }, MO).title).toBe('Dein Foto fehlt noch');
+  expect(message({ ...state(...before, kraft(MO)), photo: MO }, MO)).toBeNull();
+  expect(message({ ...state(...before, kraft(MO)), photo: '2027-01-02' }, MI)).toBeNull();
+});
+
+test('Höchstens eine Mitteilung am Tag: Plan und Foto hängen sich an, der Plan ruht danach eine Woche', () => {
+  const s = { ...state(kraft(DO), box(SA)), plan: '2027-01-12' };
   const m = message(s, '2027-01-12');
   expect(m.title).toContain('Pull');
-  expect(m.body).toEndWith('Und dein neuer Trainingsplan ist fällig. Denk auch an dein Fortschrittsfoto.');
+  expect(m.body).toEndWith('Und dein neuer Trainingsplan ist fällig.');
+  expect(message({ ...s, ...state(kraft('2027-01-12')), plan: '2027-01-12', photo: '' }, '2027-01-12').body).toEndWith('Und dein Foto von heute fehlt noch.');
   expect(message(s, '2027-01-12', m.sent)).toBeNull();
   expect(message(s, '2027-01-13', m.sent)).toBeNull();
-  expect(message({ ...state(kraft('2027-01-18')), photo: '2027-01-12' }, '2027-01-20', m.sent).title).toBe('Zeit für dein Foto');
+  expect(message({ ...state(kraft('2027-01-18')), plan: '2027-01-12' }, '2027-01-20', m.sent).title).toBe('Zeit für einen neuen Plan');
 });
 
 test('Verschlüsselung entspricht dem Beispiel aus RFC 8291', async () => {

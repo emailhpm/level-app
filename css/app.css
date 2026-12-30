@@ -50,6 +50,9 @@ h2 { font-weight: 650; font-size: 19px; line-height: 1.2; letter-spacing: -.015e
 .now.done { background: #E5DEFD; }
 .now.done .cta { background: var(--lime); color: var(--ink); }
 .now.done .cta svg { color: #F2541B; fill: #F2541B; }
+.now .cta + .cta { margin-top: 8px; }
+.now.done .cta + .cta { background: var(--ink); color: #fff; }
+.now.done .cta + .cta svg { color: var(--lime); fill: none; }
 .now .who { position: absolute; right: -14px; bottom: 0; width: 212px; height: 212px; z-index: -1; -webkit-mask: linear-gradient(90deg, transparent, #000 22%); mask: linear-gradient(90deg, transparent, #000 22%); }
 .now .who img { transform: scale(1.42); transform-origin: 50% 3%; }
 .now.done .who { animation: hop .7s cubic-bezier(.3, 1.6, .5, 1); }

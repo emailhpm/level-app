@@ -3,6 +3,8 @@
 const STORES = { kv: 'k', sessions: 'id', weights: 'date', photos: 'id' };
 const LISTS = ['sessions', 'weights', 'photos'];
 /** Einstellungen, die in die Sicherung gehören. Der KI-Schlüssel fehlt absichtlich. */
+/** Bildfelder eines Fotos, in der Sicherung als Data-URL. */
+const IMAGES = ['blob', 'cutout', 'thumb'];
 const BACKUP_KV = ['profile', 'plan', 'face'];
 
 const wrap = (req) =>
@@ -45,7 +47,7 @@ export async function exportAll() {
   for (const k of BACKUP_KV) out.kv[k] = await get(k);
   for (const name of LISTS) out[name] = await all(name);
   out.photos = await Promise.all(
-    out.photos.map(async (p) => ({ ...p, blob: await toDataUrl(p.blob), cutout: p.cutout && (await toDataUrl(p.cutout)) })),
+    out.photos.map(async (p) => ({ ...p, ...Object.fromEntries(await Promise.all(IMAGES.map(async (k) => [k, p[k] ? await toDataUrl(p[k]) : null]))) })),
   );
   return new Blob([JSON.stringify(out)], { type: 'application/json' });
 }
@@ -54,7 +56,7 @@ export async function exportAll() {
 export async function importAll(file) {
   const data = JSON.parse(await file.text());
   if (data.app !== 'level' || !LISTS.every((n) => Array.isArray(data[n]))) throw new Error('Das ist keine Sicherung dieser App.');
-  const photos = data.photos.map((p) => ({ ...p, blob: fromDataUrl(p.blob), cutout: p.cutout && fromDataUrl(p.cutout) }));
+  const photos = data.photos.map((p) => ({ ...p, ...Object.fromEntries(IMAGES.map((k) => [k, p[k] ? fromDataUrl(p[k]) : null])) }));
   const tx = (await opening).transaction(Object.keys(STORES), 'readwrite');
   for (const k of BACKUP_KV) tx.objectStore('kv').put({ k, v: data.kv[k] });
   for (const name of LISTS) {

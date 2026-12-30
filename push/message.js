@@ -17,7 +17,7 @@ const TEXTS = {
 };
 
 /**
- * `state` kommt aus der App: { next, photo, plan, last, sessions: [{ date, type, minutes }] }.
+ * `state` kommt aus der App: { next, photo, plan, last, sessions: [{ date, type, minutes }] }, `photo` ist der Tag des letzten Fotos.
  * `sent` merkt sich, woran zuletzt erinnert wurde. Liefert { title, body, sent } oder null.
  */
 export function message(state, today, sent = {}) {
@@ -33,7 +33,8 @@ export function message(state, today, sent = {}) {
   const next = { ...sent, day: today };
 
   let main = null;
-  if (!has(isVisit)) {
+  const trained = has(isVisit);
+  if (!trained) {
     if (away >= 7 && !rested && sent.away !== state.last) {
       main = [`${away} Tage Pause`, 'Komm zurück, Lappen. Der Berg kommt nicht zu dir.'];
       next.away = state.last;
@@ -47,17 +48,13 @@ export function message(state, today, sent = {}) {
     }
   }
 
-  // Foto und Plan am Stichtag, danach höchstens einmal pro Woche.
-  const due = (key) => today >= state[key] && (sent[key] ?? '') < addDays(today, -6);
   const extra = [];
-  if (due('plan')) {
+  // Plan am Stichtag, danach höchstens einmal pro Woche.
+  if (today >= state.plan && (sent.plan ?? '') < addDays(today, -6)) {
     extra.push(main ? 'Und dein neuer Trainingsplan ist fällig.' : ['Zeit für einen neuen Plan', 'Drei Monate sind rum. Sag kurz, wie du stehst.']);
     next.plan = today;
   }
-  if (due('photo')) {
-    extra.push(main || extra.length ? 'Denk auch an dein Fortschrittsfoto.' : ['Zeit für dein Foto', 'Gleicher Spiegel, gleiches Licht, gleiche Pose.']);
-    next.photo = today;
-  }
+  if (trained && state.photo < today) extra.push(extra.length ? 'Und dein Foto von heute fehlt noch.' : ['Dein Foto fehlt noch', 'Training ist abgehakt. Jetzt noch kurz vor den Spiegel.']);
   if (!main) main = extra.shift();
   return main ? { title: main[0], body: [main[1], ...extra].join(' '), sent: next } : null;
 }

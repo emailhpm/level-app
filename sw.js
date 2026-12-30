@@ -1,4 +1,4 @@
-const VERSION = 'b8a2889624';
+const VERSION = '6403447f95';
 const SHELL = 'level-' + VERSION;
 // Die Mess-Engine ist groß und ändert sich nicht mit der App, deshalb ein eigener Cache ohne Version.
 const ENGINE = 'level-engine-1.5.0';

@@ -26,7 +26,6 @@ Hammercurls (Kurzhanteln) 3x10-12
 Beinbeuger (sitzend oder liegend) 3x10-12`;
 /** Seit wann der mitgelieferte Plan gilt. Danach richtet sich die erste Anpassung. */
 const PLAN_SINCE = '2026-12-30';
-const PHOTO_EVERY = 14;
 
 const ICONS = {
   home: '<path d="M4 11 12 4l8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>',
@@ -253,7 +252,7 @@ function todayCard() {
   const done = on(today(), 'kraft');
   const day = S.plan.days.find((d) => d.name === (done?.name ?? nextName()));
   return `<article class="now${done ? ' done' : ''}">${figure(done ? 'jubel' : 'bereit', 'who')}<p>${done ? 'Heute geschafft' : 'Heute dran'}</p><h2>${esc(done?.name ?? nextName())}</h2>${day?.note ? `<p class="sub">${esc(day.note)}</p>` : ''}
-    <button class="cta" data-do="check" aria-pressed="${!!done}">${icon(done ? 'flame' : 'check')}${done ? 'Abgehakt' : 'Abhaken'}</button></article>`;
+    <button class="cta" data-do="check" aria-pressed="${!!done}">${icon(done ? 'flame' : 'check')}${done ? 'Abgehakt' : 'Abhaken'}</button>${done && photoOpen() ? `<button class="cta" data-do="photo">${icon('camera')}Foto machen</button>` : ''}</article>`;
 }
 
 /** Weg auf berg.webp vom Fuß bis zum Gipfel, in Bildpunkten von 1122 × 1402. */
@@ -360,18 +359,20 @@ function challenge(type) {
   return `<div class="card pull">${fig(c.name, c.each ? 1 : 4)}<h2>${c.title}</h2>${best?.done ? `<mark>Geschafft am ${shortDate(best.date)}</mark>` : ''}<ul>${bars}</ul><p class="sub">${text}</p><button class="pill" data-do="attempt" data-arg="${type}">Versuch eintragen</button></div>`;
 }
 
+/** Heute trainiert, aber noch kein Foto gemacht? */
+const photoOpen = () => S.sessions.some((s) => s.date === today() && L.isVisit(s)) && !S.photos.some((p) => p.date === today());
+
 /** Startfoto neben dem neuesten. Fotos vom Starttag gelten noch nicht als Fortschritt. */
 const latest = (list) => (list.at(-1)?.date > list[0]?.date ? list.at(-1) : list[0]);
 function photoCard() {
   const first = S.photos[0];
   const last = latest(S.photos);
-  const next = last && L.addDays(last.date, PHOTO_EVERY);
-  const due = !next || today() >= next;
+  const open = photoOpen();
   const frame = (p, name) => `<button class="frame" data-do="tab" data-arg="erfolge" aria-label="${name}, ${date(p.date)}. Vergleich ansehen">${aligned(p)}<em>${name}, ${shortDate(p.date)}</em></button>`;
   const slot = (title, text) => `<button class="frame empty" data-do="photo">${icon('camera')}<b>${title}</b><small>${text}</small></button>`;
-  return `<section class="card shots"><h2>Fortschritt in Bildern</h2><p class="sub">Alle zwei Wochen ein Foto. Gleicher Spiegel, gleiches Licht, gleiche Pose.</p>
-    <div class="duo">${first ? frame(first, 'Start') : slot('Startfoto', 'Damit fängt alles an')}${last === first ? slot('Nächstes Foto', due ? 'Jetzt aufnehmen' : `am ${date(next, { day: 'numeric', month: 'long' })}`) : frame(last, 'Zuletzt')}</div>
-    ${due ? `<div class="pills"><button class="pill" data-do="photo">${icon('camera')}Foto aufnehmen</button></div>` : last === first ? '' : `<p class="sub">Nächstes Foto am ${date(next, { day: 'numeric', month: 'long' })}.</p>`}</section>`;
+  return `<section class="card shots"><h2>Fortschritt in Bildern</h2><p class="sub">Nach jedem Training ein Foto. Gleicher Spiegel, gleiches Licht, gleiche Pose.</p>
+    <div class="duo">${first ? frame(first, 'Start') : slot('Startfoto', 'Damit fängt alles an')}${last === first ? slot('Nächstes Foto', open ? 'Jetzt aufnehmen' : 'Nach dem Training') : frame(last, 'Zuletzt')}</div>
+    ${open || !first ? `<div class="pills"><button class="pill" data-do="photo">${icon('camera')}Foto aufnehmen</button></div>` : ''}</section>`;
 }
 
 const VIEWS = {
@@ -435,7 +436,7 @@ const VIEWS = {
       ${stats()}
       <div class="pills"><button class="pill lime" data-do="photo">${icon('camera')}Foto aufnehmen</button>${last ? `<button class="pill ghost" data-do="judge" data-arg="${last.id}">Claude um Einschätzung bitten</button>` : ''}</div>
       ${last?.ai ? `<article class="card"><h2>Claude zum Foto vom ${shortDate(last.date)}</h2><p style="white-space:pre-line">${esc(last.ai)}</p></article>` : ''}
-      ${S.photos.length ? `<section class="section"><header><h2>Alle Fotos</h2></header><div class="strip">${[...S.photos].reverse().map((x) => `<button data-do="shot" data-arg="${x.id}"><img decoding="sync" src="${url(x)}" alt="Foto vom ${date(x.date)}">${shortDate(x.date)}</button>`).join('')}</div></section>` : ''}`;
+      ${S.photos.length ? `<section class="section"><header><h2>Alle Fotos</h2></header><div class="strip">${[...S.photos].reverse().map((x) => `<button data-do="shot" data-arg="${x.id}"><img decoding="sync" src="${url(x, x.thumb ? 'thumb' : 'blob')}" alt="Foto vom ${date(x.date)}">${shortDate(x.date)}</button>`).join('')}</div></section>` : ''}`;
   },
 
   ich() {
@@ -532,11 +533,12 @@ function weightChart() {
 }
 
 let burnTimer;
-/** Erst lodert der Tag im Kalender auf, dann geht es hoch zum Berg und die Figur klettert weiter. */
+/** Erst lodert der Tag im Kalender auf, dann geht es hoch zum Berg, die Figur klettert weiter und zuletzt kommt das Foto dran. */
 function celebrate(v) {
   v.querySelector('.fire')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
   clearTimeout(burnTimer);
   burnTimer = setTimeout(() => {
+    const day = S.burn;
     S.burn = null;
     const fire = v.querySelector('.fire');
     if (fire) fire.outerHTML = icon('flame');
@@ -547,6 +549,7 @@ function celebrate(v) {
     const up = L.visits(S.sessions) > S.seen && cal.top < innerHeight && cal.bottom > 0;
     climb(v);
     if (up) scrollTo({ top: 0, behavior: 'smooth' });
+    if (day === today()) burnTimer = setTimeout(() => S.tab === 'heute' && !$('#sheet').open && photoOpen() && A.photo(), up ? 2600 : 300);
   }, 2600);
 }
 
@@ -626,9 +629,13 @@ async function savePhoto(canvas, day, id = crypto.randomUUID()) {
     console.error(e);
     problem = 'Die Messung hat nicht geklappt. Das Foto ist gespeichert, du kannst es später unter „Alle Fotos“ messen.';
   }
-  for (const kind of ['blob', 'cutout']) urls.delete(id + kind);
-  const photo = { id, at: id === 'start' ? 0 : Date.now(), date: day, w: canvas.width, h: canvas.height, blob, cutout: res?.cutout ?? null, metrics: res?.metrics ?? null, anchor: res?.anchor ?? null };
+  for (const kind of ['blob', 'cutout', 'thumb']) urls.delete(id + kind);
+  const small = await toCanvas(canvas, 400);
+  const thumb = await new Promise((ok) => small.toBlob(ok, 'image/jpeg', 0.8));
+  const photo = { id, at: id === 'start' ? 0 : Date.now(), date: day, w: canvas.width, h: canvas.height, blob, thumb, cutout: res?.cutout ?? null, metrics: res?.metrics ?? null, anchor: res?.anchor ?? null };
   await save('photos', photo);
+  // Freigestellt braucht die App nur das neueste Foto. Ältere Ausschnitte würden den Speicher verdoppeln.
+  for (const p of S.photos.filter((x) => x.cutout && x !== me())) await save('photos', { ...p, cutout: null });
   await ensureFace().catch(console.error);
   return { photo, problem: res ? null : problem };
 }
@@ -757,6 +764,7 @@ async function boxDone(minutes) {
   cleanup = null;
   if (audio && full) finalBell(4);
   ignite(day);
+  S.tab = 'heute';
   const before = level().index;
   const old = on(day, 'boxen');
   await save('sessions', { id: old?.id ?? crypto.randomUUID(), at: old?.at ?? Date.now(), type: 'boxen', name: 'Boxen', date: day, minutes: minutes + (old?.minutes ?? 0) });
@@ -774,12 +782,11 @@ const REMINDERS = `${['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'].filter((_, i) =>
 function pushState() {
   const from = L.addDays(L.weekOf(today()), -7);
   const own = S.sessions.filter((x) => L.isVisit(x) || x.type === 'pause');
-  const photo = S.photos.at(-1);
   const plan = L.nextReview(S.plan.since);
   return {
     next: nextName(),
     last: own.findLast(L.isVisit)?.date ?? null,
-    photo: photo ? L.addDays(photo.date, PHOTO_EVERY) : today(),
+    photo: S.photos.at(-1)?.date ?? '',
     plan: S.later > plan ? S.later : plan,
     sessions: own.filter((x) => x.date >= from).map(({ date, type, minutes }) => ({ date, type, minutes })),
   };
@@ -805,7 +812,7 @@ function syncPush() {
 
 /** Erinnert in der App auf dem Home-Bildschirm daran, die Mitteilungen einzuschalten. */
 const pushCard = () =>
-  S.push || !navigator.standalone || !push.available() ? '' : `<article class="card due"><h2>Level darf sich melden</h2><p>${REMINDERS}, wenn noch ein Training ansteht. Dazu Foto und neuer Plan, sobald sie fällig sind.</p><div class="pills"><button class="pill" data-do="push">Mitteilungen einschalten</button></div></article>`;
+  S.push || !navigator.standalone || !push.available() ? '' : `<article class="card due"><h2>Level darf sich melden</h2><p>${REMINDERS}, wenn noch ein Training ansteht. Dazu, wenn nach dem Training dein Foto fehlt oder ein neuer Plan fällig ist.</p><div class="pills"><button class="pill" data-do="push">Mitteilungen einschalten</button></div></article>`;
 
 /* ---------- Trainingsplan anpassen ---------- */
 
@@ -995,7 +1002,7 @@ const A = {
     btn.innerHTML = `<img decoding="sync" src="${startShot.toDataURL('image/jpeg', 0.7)}" alt=""><span>Startfoto ausgewählt. Tippen zum Ändern.</span>`;
   },
   photo() {
-    sheet(`${head('Neues Foto')}<p>Gleicher Ort, gleiches Licht, gleicher Abstand. Arme locker, Schultern und Hüfte im Bild. So misst die App am genauesten.${S.photos.length ? ' Dein letztes Foto liegt in der Kamera als Vorlage über dem Bild.' : ''}</p>
+    sheet(`${head(photoOpen() ? 'Jetzt dein Foto' : 'Neues Foto')}<p>Gleicher Ort, gleiches Licht, gleicher Abstand. Arme locker, Schultern und Hüfte im Bild. So misst die App am genauesten.${S.photos.length ? ' Dein letztes Foto liegt in der Kamera als Vorlage über dem Bild.' : ''}</p>
       <div class="pills"><button class="pill" data-do="camera">${icon('camera')}Kamera öffnen</button><button class="pill ghost" data-do="library">Aus Fotos auswählen</button></div>`);
   },
   camera,
@@ -1050,7 +1057,9 @@ const A = {
     const p = S.photos[i];
     const from = L.addDays(p.date, -28);
     const count = (t) => S.sessions.filter((s) => s.type === t && s.date > from && s.date <= p.date).length;
-    const shots = [...new Set([S.photos[0], S.photos[Math.max(0, i - 1)], p])].map((x, n) => ({ label: `${x === p ? 'Aktuelles Foto' : n === 0 ? 'Startfoto' : 'Vorheriges Foto'} vom ${date(x.date)}`, blob: x.blob }));
+    // Zwischen zwei Trainings sieht man nichts, deshalb möglichst ein Foto von vor vier Wochen.
+    const earlier = S.photos.findLast((x) => x.date <= from) ?? S.photos[Math.max(0, i - 1)];
+    const shots = [...new Set([S.photos[0], earlier, p])].map((x, n) => ({ label: `${x === p ? 'Aktuelles Foto' : n === 0 ? 'Startfoto' : 'Früheres Foto'} vom ${date(x.date)}`, blob: x.blob }));
     const facts = [
       shots.length === 1 ? 'Es gibt bisher nur dieses Foto. Beschreib den Ausgangspunkt.' : 'Vergleiche die Fotos.',
       `${S.profile.alter} Jahre, ${S.profile.cm} cm.`,
@@ -1072,8 +1081,8 @@ const A = {
     const title = head('Mitteilungen');
     if (!push.available()) return sheet(`${title}<p>Mitteilungen gehen nur in der App auf dem Home-Bildschirm. Öffne Level dort und tippe hier noch einmal.</p>`);
     if (S.push) return sheet(`${title}<p>Level meldet sich ${REMINDERS}, wenn noch etwas ansteht. Höchstens einmal am Tag und nie an Ausfalltagen.</p><div class="pills two"><button class="pill ghost" data-do="pushOff">Ausschalten</button><button class="pill" data-do="pushTest">Testnachricht</button></div>`);
-    sheet(`${title}<p>Level meldet sich ${REMINDERS}, wenn noch ein Training ansteht. Freitags, wenn die Woche knapp wird, nach 7 Tagen Pause und wenn Foto oder neuer Plan fällig sind. Höchstens einmal am Tag.</p>
-      <p class="sub note">Dafür speichert ein kleiner Dienst bei Cloudflare die Push-Adresse dieses Geräts, deine Trainings- und Ausfalltage, das nächste Training und die Termine. Name, Fotos und Gewicht nicht.</p>
+    sheet(`${title}<p>Level meldet sich ${REMINDERS}, wenn noch ein Training ansteht. Freitags, wenn die Woche knapp wird, nach 7 Tagen Pause, wenn nach dem Training dein Foto fehlt und wenn ein neuer Plan fällig ist. Höchstens einmal am Tag.</p>
+      <p class="sub note">Dafür speichert ein kleiner Dienst bei Cloudflare die Push-Adresse dieses Geräts, deine Trainings- und Ausfalltage, das nächste Training, den Tag deines letzten Fotos und den Termin für den neuen Plan. Name, Fotos und Gewicht nicht.</p>
       <form data-form="push"><label class="field">Dein Code<input name="code" required autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="wort-wort-wort-12"></label><div class="pills"><button class="pill lime">Einschalten und testen</button></div></form>`);
   },
   async pushTest() {
