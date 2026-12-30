@@ -64,10 +64,10 @@ const today = () => L.toDay();
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const pct = (x) => `${Math.abs(x) < 0.0005 ? '±' : x > 0 ? '+' : '−'}${num(Math.abs(x * 100), 1)} %`;
 
-const S = { tab: 'heute', month: null, entry: null, profile: null, plan: null, key: null, boxRun: null, backup: null, face: null, figures: null, seen: 0, burn: null, survey: null, proposal: null, oldPlan: null, later: null, start: null, push: null, sessions: [], weights: [], photos: [] };
+const S = { tab: 'heute', month: null, entry: null, profile: null, plan: null, key: null, boxRun: null, backup: null, face: null, figures: null, seen: 0, burn: null, survey: null, proposal: null, oldPlan: null, later: null, start: null, push: null, code: null, sessions: [], weights: [], photos: [] };
 // `at` ordnet mehrere Einträge vom selben Tag, sonst wäre unklar, welches Foto das Startfoto ist.
 const byTime = (a, b) => (a.date === b.date ? a.at - b.at : a.date < b.date ? -1 : 1);
-const KV = ['profile', 'plan', 'key', 'boxRun', 'backup', 'face', 'figures', 'seen', 'survey', 'proposal', 'oldPlan', 'later', 'start', 'push'];
+const KV = ['profile', 'plan', 'key', 'boxRun', 'backup', 'face', 'figures', 'seen', 'survey', 'proposal', 'oldPlan', 'later', 'start', 'push', 'code'];
 
 async function loadState() {
   for (const k of KV) S[k] = await db.get(k);
@@ -378,6 +378,7 @@ function photoCard() {
 const VIEWS = {
   heute() {
     return `<header class="hello"><div><p class="sub">Hallo ${esc(S.profile.name)}</p><h1>${moodLine()}</h1></div><button class="avatar" data-do="tab" data-arg="ich" aria-label="Dein Profil">${faceImg()}</button></header>
+      ${setupCard()}
       ${mountain()}
       ${todayCard()}
       ${pushCard()}
@@ -385,7 +386,6 @@ const VIEWS = {
       ${calendar()}
       ${photoCard()}
       ${shortcuts()}
-      ${S.figures ? '' : '<article class="card"><h2>Deine neuen Figuren laden</h2><p>Die Datei „Level Figuren.json“ liegt in iCloud Drive. Einmal auswählen, dann machst du alle Übungen selbst vor und dein Startfoto ist gesetzt.</p><div class="pills"><button class="pill" data-do="loadFigures">Datei auswählen</button></div></article>'}
       <section class="section"><header><h2>Kraftziele</h2></header>${Object.keys(L.CHALLENGES).map(challenge).join('')}</section>`;
   },
 
@@ -457,7 +457,7 @@ const VIEWS = {
       ).join('')}</ol></section>
       <section class="section"><header><h2>Einstellungen</h2></header><div class="card"><ul class="list">
         <li><button data-do="profile"><span>Profil<small>Name, Alter, Größe</small></span></button></li>
-        <li><button data-do="loadFigures"><span>Figuren laden<small>${S.figures ? `${Object.keys(S.figures).length} Bilder geladen` : 'Datei „Level Figuren.json“ aus iCloud Drive'}</small></span></button></li>
+        <li><button data-do="setup"><span>Einrichtung laden<small>Figuren, Startfoto und Claude aus „Level Figuren.json“</small></span></button></li>
         <li><button data-do="face"><span>Gesicht für die Übungen<small>${S.face?.selfie ? 'Aus deinem Selfie' : S.face?.src ? 'Aus deinem Spiegelfoto' : 'Noch keins'}</small></span></button></li>
         <li><button data-do="push"><span>Mitteilungen<small>${S.push ? REMINDERS : 'Ausgeschaltet'}</small></span></button></li>
         <li><button data-do="key"><span>Claude verbinden<small>${S.key ? 'Eingerichtet' : 'Noch nicht eingerichtet'}</small></span></button></li>
@@ -613,8 +613,8 @@ async function measure(photo) {
 async function setStart({ date: day, image }) {
   if (!/^\d{4}-\d\d-\d\d$/.test(day) || !IMAGE.test(image)) throw new Error('Das Startfoto in der Datei ist beschädigt.');
   const blob = db.fromDataUrl(image);
-  if (S.profile) photoDone(await savePhoto(await toCanvas(blob, 1600), day, 'start'));
-  else await setKv('start', { date: day, blob });
+  if (S.profile) return savePhoto(await toCanvas(blob, 1600), day, 'start');
+  await setKv('start', { date: day, blob });
 }
 
 /** Das Foto mit der Kennung „start“ steht an seinem Tag immer vorn und ersetzt ein früher geladenes. */
@@ -792,6 +792,13 @@ function pushState() {
   };
 }
 
+async function turnOn(code) {
+  await push.enable(code, pushState());
+  await setKv('push', code);
+  closeSheet();
+  toast('Mitteilungen sind an. Die Testnachricht ist unterwegs.');
+}
+
 /** Zuletzt übermittelter Stand. Startet leer, damit jeder App-Start einmal abgleicht. */
 let synced = '';
 /** Läuft nach jedem Zeichnen, schickt aber nur Änderungen. Klappt es nicht, versucht es das nächste Zeichnen wieder. */
@@ -810,9 +817,13 @@ function syncPush() {
   );
 }
 
+/** Auf einem neuen Gerät ist die App leer. Eine Datei aus iCloud Drive bringt alles mit. */
+const setupCard = () =>
+  S.figures ? '' : `<article class="card due setup"><h2>Level fertig einrichten</h2><p>Eine Datei bringt alles mit: deine Figuren, dein Startfoto und Claude.</p><ol class="steps"><li>Tippe auf „Datei auswählen“.</li><li>Wähle „iCloud Drive“, dann „Level Figuren.json“.</li></ol><div class="pills"><button class="pill" data-do="setup">Datei auswählen</button></div></article>`;
+
 /** Erinnert in der App auf dem Home-Bildschirm daran, die Mitteilungen einzuschalten. */
 const pushCard = () =>
-  S.push || !navigator.standalone || !push.available() ? '' : `<article class="card due"><h2>Level darf sich melden</h2><p>${REMINDERS}, wenn noch ein Training ansteht. Dazu, wenn nach dem Training dein Foto fehlt oder ein neuer Plan fällig ist.</p><div class="pills"><button class="pill" data-do="push">Mitteilungen einschalten</button></div></article>`;
+  S.push || !S.figures || !navigator.standalone || !push.available() ? '' : `<article class="card due"><h2>Level darf sich melden</h2><p>${REMINDERS}, wenn noch ein Training ansteht. Dazu, wenn nach dem Training dein Foto fehlt oder ein neuer Plan fällig ist.</p><div class="pills"><button class="pill" data-do="push">Mitteilungen einschalten</button></div></article>`;
 
 /* ---------- Trainingsplan anpassen ---------- */
 
@@ -905,14 +916,20 @@ const A = {
     if (S.burn === day) closeSheet();
     else A.entry(day);
   },
-  async loadFigures() {
+  /** Lädt Figuren, Startfoto, Claude-Schlüssel und Code für die Mitteilungen aus einer Datei. */
+  async setup() {
     const file = await pickFile('#restore');
     const data = JSON.parse(await file.text());
     if (data.app !== 'level-figuren') throw new Error('Das ist nicht die Datei „Level Figuren.json“.');
-    const n = await addFigures(data.figures);
-    render();
-    if (data.start) return setStart(data.start);
-    toast(`${n} Bilder geladen.`);
+    await addFigures(data.figures);
+    // Ein selbst eingetragener Schlüssel ist neuer als der aus der Datei.
+    if (data.key && !S.key) await setKv('key', data.key);
+    if (data.code) await setKv('code', data.code);
+    if (data.start) await setStart(data.start);
+    const start = S.photos.find((p) => p.id === 'start');
+    const ask = push.available() && !S.push && S.code;
+    sheet(`${head(ask ? 'Fast fertig' : 'Alles eingerichtet')}<ul class="why">${['Deine Figuren', start && `Startfoto vom ${date(start.date, { day: 'numeric', month: 'long' })}`, S.key && 'Claude für Trainingsplan und Fotos'].filter(Boolean).map((x) => `<li>${icon('check')}${x}</li>`).join('')}</ul>
+      ${ask ? `<p>Fehlen nur noch die Mitteilungen: ${REMINDERS}, wenn ein Training ansteht.</p><div class="pills"><button class="pill lime" data-do="pushOn">Mitteilungen einschalten</button></div>` : '<div class="pills"><button class="pill" data-do="close">Fertig</button></div>'}`);
   },
   exercise(name) {
     const e = S.plan.days.flatMap((d) => d.exercises).find((x) => x.name === name);
@@ -1083,8 +1100,9 @@ const A = {
     if (S.push) return sheet(`${title}<p>Level meldet sich ${REMINDERS}, wenn noch etwas ansteht. Höchstens einmal am Tag und nie an Ausfalltagen.</p><div class="pills two"><button class="pill ghost" data-do="pushOff">Ausschalten</button><button class="pill" data-do="pushTest">Testnachricht</button></div>`);
     sheet(`${title}<p>Level meldet sich ${REMINDERS}, wenn noch ein Training ansteht. Freitags, wenn die Woche knapp wird, nach 7 Tagen Pause, wenn nach dem Training dein Foto fehlt und wenn ein neuer Plan fällig ist. Höchstens einmal am Tag.</p>
       <p class="sub note">Dafür speichert ein kleiner Dienst bei Cloudflare die Push-Adresse dieses Geräts, deine Trainings- und Ausfalltage, das nächste Training, den Tag deines letzten Fotos und den Termin für den neuen Plan. Name, Fotos und Gewicht nicht.</p>
-      <form data-form="push"><label class="field">Dein Code<input name="code" required autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="wort-wort-wort-12"></label><div class="pills"><button class="pill lime">Einschalten und testen</button></div></form>`);
+      <form data-form="push"><label class="field">Dein Code<input name="code" required autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" value="${esc(S.code ?? '')}" placeholder="wort-wort-wort-12"></label><div class="pills"><button class="pill lime">Einschalten und testen</button></div></form>`);
   },
+  pushOn: () => turnOn(S.code),
   async pushTest() {
     await push.enable(S.push, pushState());
     toast('Testnachricht ist unterwegs.');
@@ -1255,13 +1273,7 @@ const FORMS = {
     await makePlan();
   },
   tweak: (f) => makePlan(f.wish.trim()),
-  async push(f) {
-    const code = f.code.trim().toLowerCase();
-    await push.enable(code, pushState());
-    await setKv('push', code);
-    closeSheet();
-    toast('Mitteilungen sind an. Die Testnachricht ist unterwegs.');
-  },
+  push: (f) => turnOn(f.code.trim().toLowerCase()),
   async key(f, form) {
     if (f.key) await setKv('key', f.key.trim());
     if (form.dataset.next) return makePlan();
@@ -1321,7 +1333,8 @@ async function imagesFromLink() {
     const start = JSON.parse(q.get('start'));
     q.delete('start');
     history.replaceState(null, '', `#${q}`);
-    await setStart(start);
+    const saved = await setStart(start);
+    if (saved) photoDone(saved);
   }
   const src = q.get('face') ?? '';
   const skin = (q.get('skin') ?? '').split(',').map(Number);
