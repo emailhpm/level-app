@@ -11,7 +11,7 @@ const good = () => ({
     { name: 'Pull', focus: 'Rücken', exercises: [ex('Klimmzüge', 4, null, null), ex('Kabelrudern'), ex('Rudern Maschine', 3, 8, 12, { note: '(eng)' }), ex('Beinbeuger'), ex('SZ-Curls'), ex('Hammercurls'), ex('Sit-ups', 4, 25, 30)] },
   ],
 });
-const facts = { profile: { alter: 30, cm: 181 }, plan: parsePlan('Push:\nBankdrücken 4x6-10'), stats: { visits: 30, boxing: 10, pauses: 2, startKg: 74 }, survey: { kg: 76, feel: 'Passt', time: '50 bis 60 Minuten', focus: ['Brust'], pain: '', wish: '', pullups: 8, situps: 110, swap: ['Crunches'] } };
+const facts = { profile: { alter: 30, cm: 181 }, plan: parsePlan('Push:\nBankdrücken 4x6-10'), stats: { visits: 30, boxing: 10, pauses: 2, startKg: 74, days: 120 }, survey: { kg: 76, feel: 'Passt', time: '50 bis 60 Minuten', focus: ['Brust'], pain: '', wish: '', pullups: 8, situps: 110, swap: ['Crunches'] } };
 
 const realFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = realFetch; });
@@ -62,6 +62,13 @@ test('Guter Vorschlag braucht einen Aufruf und enthält den Schlüssel nicht im 
   expect(JSON.stringify(calls[0])).not.toContain('sk-geheim');
   expect(calls[0].messages[0].content).toContain('Austauschen: Crunches.');
   expect(p.days.map(P.duration).every((m) => m >= 50 && m <= 60)).toBe(true);
+});
+
+test('Ohne drei Monate Daten gilt die fehlende Historie nicht als Trainingspause', () => {
+  expect(P.briefing(facts)).toContain('Letzte drei Monate: 30 Besuche');
+  const fresh = P.briefing({ ...facts, stats: { ...facts.stats, visits: 0, days: 1 } });
+  expect(fresh).toContain('frühere Trainings sind nicht erfasst');
+  expect(fresh).not.toContain('Letzte drei Monate');
 });
 
 test('Verstoß gegen die Vorgaben geht mit Begründung zurück an das Modell', async () => {

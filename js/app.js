@@ -771,7 +771,7 @@ async function makePlan(wish = '') {
   if (!S.key) return A.key('plan');
   const recent = S.sessions.filter((x) => x.date > L.addDays(today(), -91));
   const count = (type) => recent.filter((x) => x.type === type).length;
-  const stats = { visits: L.visits(recent), boxing: count('boxen'), pauses: count('pause'), startKg: S.weights[0]?.kg };
+  const stats = { visits: L.visits(recent), boxing: count('boxen'), pauses: count('pause'), startKg: S.weights[0]?.kg, days: S.weights[0] ? L.daysBetween(S.weights[0].date, today()) : 0 };
   sheet(`<div class="busy" role="status">Claude baut deinen Plan<small>Das kann eine Minute dauern. Lass die App so lange offen.</small></div>`);
   try {
     const plan = await createPlan(S.key, { profile: S.profile, survey: S.survey, plan: S.plan.days, stats }, { preferred: CATALOG.filter((n) => S.figures?.[poseFor(n)]), previous: wish && S.proposal?.answer, wish });

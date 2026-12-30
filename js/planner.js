@@ -94,7 +94,7 @@ So planst du:
 export function briefing({ profile, survey, plan, stats }) {
   const lines = [
     `Person: ${profile.alter} Jahre, ${profile.cm} cm, ${survey.kg} kg${stats.startKg && stats.startKg !== survey.kg ? ` (Start: ${stats.startKg} kg)` : ''}. Ziel: Muskelaufbau.`,
-    `Letzte drei Monate: ${stats.visits} Besuche im Studio, davon ${stats.boxing} Mal Boxen, ${stats.pauses} Ausfalltage.`,
+    `${stats.days < 91 ? `Er nutzt die App erst seit ${stats.days} Tagen, frühere Trainings sind nicht erfasst. Zieh daraus keine Schlüsse über eine Pause. Seitdem` : 'Letzte drei Monate'}: ${stats.visits} Besuche im Studio, davon ${stats.boxing} Mal Boxen, ${stats.pauses} Ausfalltage.`,
     `Kraftziele: ${Object.values(CHALLENGES).map((c) => c.title).join(', ')}. Stand: ${survey.pullups ?? 'unbekannt'} Klimmzüge am Stück, ${survey.situps ?? 'unbekannt'} Sit-ups in ${CHALLENGES.situp.sets} Sätzen.`,
     `Gefühl beim aktuellen Plan: ${survey.feel}. Dauer pro Training: ${survey.time}.`,
     `Fokus: ${survey.focus.join(', ') || 'kein besonderer'}.`,
