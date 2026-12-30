@@ -20,7 +20,7 @@ const reply = (...bodies) => {
   globalThis.fetch = async (_, init) => {
     calls.push(JSON.parse(init.body));
     const b = bodies[Math.min(calls.length, bodies.length) - 1];
-    return b.status ? Response.json(b.json, { status: b.status }) : Response.json({ status: 'completed', output: [{ type: 'reasoning' }, { type: 'message', content: [{ type: 'output_text', text: JSON.stringify(b) }] }] });
+    return b.status ? Response.json(b.json, { status: b.status }) : Response.json({ stop_reason: b.stop ?? 'end_turn', content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: JSON.stringify(b) }] });
   };
   return calls;
 };
@@ -55,13 +55,12 @@ test('Zu lange Tage werden auf 60 Minuten gekürzt, Isolation vor Grundübungen'
   expect(cut.exercises.at(-1).sets).toBeLessThan(5);
 });
 
-test('Guter Vorschlag braucht einen Aufruf, enthält weder Namen noch Schlüssel im Text und wird nicht gespeichert', async () => {
+test('Guter Vorschlag braucht einen Aufruf und enthält den Schlüssel nicht im Text', async () => {
   const calls = reply(good());
   const p = await P.createPlan('sk-geheim', facts, { preferred: ['Latzug'] });
   expect(calls).toHaveLength(1);
-  expect(calls[0].store).toBe(false);
   expect(JSON.stringify(calls[0])).not.toContain('sk-geheim');
-  expect(calls[0].input[0].content).toContain('Austauschen: Crunches.');
+  expect(calls[0].messages[0].content).toContain('Austauschen: Crunches.');
   expect(p.days.map(P.duration).every((m) => m >= 50 && m <= 60)).toBe(true);
 });
 
@@ -71,17 +70,25 @@ test('Verstoß gegen die Vorgaben geht mit Begründung zurück an das Modell', a
   const calls = reply(bad, good());
   const p = await P.createPlan('k', facts);
   expect(calls).toHaveLength(2);
-  expect(calls[1].input.at(-1).content).toContain('genau 2');
+  expect(calls[1].messages.at(-1).content).toContain('genau 2');
   expect(p.days).toHaveLength(2);
   reply(bad, bad);
   await expect(P.createPlan('k', facts)).rejects.toThrow('passt nicht zu deinen Vorgaben');
 });
 
-test('Fehler von OpenAI kommen verständlich an', async () => {
-  reply({ status: 429, json: { error: { code: 'credit_balance_exhausted', message: 'You have no credits remaining.' } } });
-  await expect(P.createPlan('k', facts)).rejects.toThrow('Guthaben ist leer');
+test('Fehler von Claude kommen verständlich an', async () => {
+  const fails = async (body, text) => {
+    reply(body);
+    await expect(P.createPlan('k', facts)).rejects.toThrow(text);
+  };
+  await fails({ status: 401, json: { error: { type: 'authentication_error', message: 'invalid x-api-key' } } }, 'akzeptiert den Schlüssel nicht');
+  await fails({ status: 401, json: { error: { type: 'authentication_error', message: 'CORS requests are not allowed for this Organization because of its settings' } } }, 'keine Anfragen direkt aus Apps');
+  await fails({ status: 400, json: { error: { type: 'invalid_request_error', message: 'Your credit balance is too low to access the Anthropic API.' } } }, 'Guthaben ist leer');
+  await fails({ status: 402, json: { error: { type: 'billing_error', message: 'x' } } }, 'Guthaben ist leer');
+  await fails({ status: 529, json: { error: { type: 'overloaded_error', message: 'Overloaded' } } }, 'ausgelastet');
+  await fails({ ...good(), stop: 'max_tokens' }, 'keine vollständige Antwort');
   globalThis.fetch = async () => { throw new TypeError('Load failed'); };
-  await expect(P.createPlan('k', facts)).rejects.toThrow('Prüf dein Internet und den Schlüssel');
+  await expect(P.createPlan('k', facts)).rejects.toThrow('nicht erreichbar');
 });
 
 test('Nächste Anpassung nach drei Monaten, auch am Monatsende', () => {

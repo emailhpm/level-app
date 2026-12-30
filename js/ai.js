@@ -1,6 +1,31 @@
-// Foto-Einschätzung durch Claude. Läuft nur auf Knopfdruck und nur mit eigenem API-Schlüssel.
+// Anbindung an Claude. Läuft nur auf Knopfdruck und nur mit eigenem API-Schlüssel.
 
-const MODEL = 'claude-sonnet-5-6';
+/** Schickt eine Anfrage an die Messages API und gibt den Text der vollständigen Antwort zurück. */
+export async function claude(apiKey, body) {
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-api-key': apiKey,
+      'anthropic-version': '2026-10-21',
+      'anthropic-dangerous-direct-browser-access': 'true',
+    },
+    signal: AbortSignal.timeout(240e3),
+    body: JSON.stringify(body),
+  }).catch((e) => {
+    throw new Error(e.name === 'TimeoutError' ? 'Claude hat zu lange gebraucht. Versuch es noch einmal.' : 'Claude ist nicht erreichbar. Prüf dein Internet.');
+  });
+  const data = await res.json().catch(() => ({}));
+  const message = data.error?.message ?? String(res.status);
+  if (/^CORS requests are not allowed/.test(message)) throw new Error('Dein Claude-Konto erlaubt keine Anfragen direkt aus Apps. Nimm einen Schlüssel aus einem anderen Konto.');
+  if (res.status === 401) throw new Error('Claude akzeptiert den Schlüssel nicht. Prüf ihn unter „Ich“.');
+  if (res.status === 402 || /credit balance/i.test(message)) throw new Error('Dein Claude-Guthaben ist leer. Lad es auf platform.claude.com auf.');
+  if (res.status === 429 || res.status === 529) throw new Error('Claude ist gerade ausgelastet. Versuch es in ein paar Minuten noch einmal.');
+  if (!res.ok) throw new Error(`Claude antwortet nicht: ${message}`);
+  const text = data.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
+  if (data.stop_reason !== 'end_turn' || !text) throw new Error('Claude hat keine vollständige Antwort geliefert. Versuch es noch einmal.');
+  return text;
+}
 
 const PROMPT = `Du bist ein ehrlicher, motivierender Fitnesscoach und vergleichst Fortschrittsfotos derselben Person, die sie selbst aufgenommen hat.
 Beurteile nur, was sichtbar ist: Schultern, Brust, Arme, Bauch und Taille, Haltung.
@@ -24,20 +49,5 @@ export async function judge(apiKey, shots, facts) {
   const content = [];
   for (const s of shots) content.push({ type: 'text', text: s.label }, await image(s.blob));
   content.push({ type: 'text', text: facts });
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      'x-api-key': apiKey,
-      'anthropic-version': '2023-06-01',
-      'anthropic-dangerous-direct-browser-access': 'true',
-    },
-    body: JSON.stringify({ model: MODEL, max_tokens: 4000, system: PROMPT, messages: [{ role: 'user', content }] }),
-  });
-  const data = await res.json();
-  if (res.status === 401) throw new Error('Der Schlüssel wird nicht akzeptiert. Prüf ihn unter „Ich“.');
-  if (!res.ok) throw new Error(`Claude antwortet nicht: ${data.error?.message ?? res.status}`);
-  const text = data.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim();
-  if (!text) throw new Error('Claude hat keine Einschätzung geliefert. Versuch es noch einmal.');
-  return text;
+  return claude(apiKey, { model: 'claude-sonnet-5-6', max_tokens: 4000, system: PROMPT, messages: [{ role: 'user', content }] });
 }

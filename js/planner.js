@@ -1,8 +1,8 @@
-// Trainingsplan per OpenAI anpassen. Läuft nur auf Knopfdruck und nur mit eigenem API-Schlüssel.
+// Trainingsplan mit Claude anpassen.
+import { claude } from './ai.js';
 import { poseFor, isCompound } from './figure.js';
 import { CHALLENGES, GOAL, formatPlan } from './logic.js';
 
-const MODEL = 'gpt-6.2-sol';
 /** Trainingszeit in Minuten samt Aufwärmen, [ab, höchstens]. */
 export const TIME = [50, 60];
 /** Pausen in Sekunden, [ab, bis]. */
@@ -149,34 +149,19 @@ export function trim(day) {
   return { ...day, exercises };
 }
 
-async function ask(apiKey, input) {
-  const res = await fetch('https://api.openai.com/v1/responses', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
-    signal: AbortSignal.timeout(180e3),
-    body: JSON.stringify({ model: MODEL, instructions: RULES, input, store: false, max_output_tokens: 16000, reasoning: { effort: 'medium' }, text: { format: { type: 'json_schema', name: 'trainingsplan', strict: true, schema: SCHEMA } } }),
-  }).catch((e) => {
-    // Bei falschem Schlüssel verweigert OpenAI dem Browser die Antwort, das sieht aus wie eine tote Leitung.
-    throw new Error(e.name === 'TimeoutError' ? 'OpenAI hat zu lange gebraucht. Versuch es noch einmal.' : 'OpenAI ist nicht erreichbar. Prüf dein Internet und den Schlüssel unter „Ich“.');
-  });
-  const data = await res.json().catch(() => ({}));
-  if (res.status === 429 && /quota|credit|billing/.test(`${data.error?.code} ${data.error?.message}`)) throw new Error('Dein OpenAI-Guthaben ist leer. Lad es auf platform.openai.com auf, deine Antworten bleiben gespeichert.');
-  if (!res.ok) throw new Error(`OpenAI antwortet nicht: ${data.error?.message ?? res.status}`);
-  const text = data.output?.flatMap((o) => o.content ?? []).filter((c) => c.type === 'output_text').map((c) => c.text).join('');
-  if (data.status !== 'completed' || !text) throw new Error('OpenAI hat keinen vollständigen Plan geliefert. Versuch es noch einmal.');
-  return text;
-}
+const ask = (apiKey, messages) =>
+  claude(apiKey, { model: 'claude-opus-5-6', max_tokens: 24000, system: RULES, messages, output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA } } });
 
 /** Erstellt einen Planvorschlag. Verletzt er die Vorgaben, bekommt das Modell eine zweite Chance, danach wird gekürzt. */
 export async function createPlan(apiKey, facts, { preferred = [], previous = null, wish = '' } = {}) {
-  const input = [{ role: 'user', content: `${briefing(facts)}${preferred.length ? `\n\nPassen zwei Übungen gleich gut, nimm eine von diesen: ${preferred.join(', ')}.` : ''}` }];
-  if (previous) input.push({ role: 'assistant', content: JSON.stringify(previous) }, { role: 'user', content: `Pass den Vorschlag an: ${wish}` });
-  let text = await ask(apiKey, input);
+  const messages = [{ role: 'user', content: `${briefing(facts)}${preferred.length ? `\n\nPassen zwei Übungen gleich gut, nimm eine von diesen: ${preferred.join(', ')}.` : ''}` }];
+  if (previous) messages.push({ role: 'assistant', content: JSON.stringify(previous) }, { role: 'user', content: `Pass den Vorschlag an: ${wish}` });
+  let text = await ask(apiKey, messages);
   let answer = JSON.parse(text);
   const wrong = problems(toDays(answer));
   if (wrong.length) {
-    input.push({ role: 'assistant', content: text }, { role: 'user', content: `Das verletzt die Vorgaben:\n- ${wrong.join('\n- ')}\nKorrigier den Plan.` });
-    text = await ask(apiKey, input);
+    messages.push({ role: 'assistant', content: text }, { role: 'user', content: `Das verletzt die Vorgaben:\n- ${wrong.join('\n- ')}\nKorrigier den Plan.` });
+    text = await ask(apiKey, messages);
     answer = JSON.parse(text);
   }
   const days = toDays(answer).map(trim);

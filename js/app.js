@@ -64,10 +64,10 @@ const today = () => L.toDay();
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const pct = (x) => `${Math.abs(x) < 0.0005 ? '±' : x > 0 ? '+' : '−'}${num(Math.abs(x * 100), 1)} %`;
 
-const S = { tab: 'heute', month: null, entry: null, profile: null, plan: null, key: null, boxRun: null, backup: null, face: null, figures: null, seen: 0, burn: null, okey: null, survey: null, proposal: null, oldPlan: null, later: null, start: null, sessions: [], weights: [], photos: [] };
+const S = { tab: 'heute', month: null, entry: null, profile: null, plan: null, key: null, boxRun: null, backup: null, face: null, figures: null, seen: 0, burn: null, survey: null, proposal: null, oldPlan: null, later: null, start: null, sessions: [], weights: [], photos: [] };
 // `at` ordnet mehrere Einträge vom selben Tag, sonst wäre unklar, welches Foto das Startfoto ist.
 const byTime = (a, b) => (a.date === b.date ? a.at - b.at : a.date < b.date ? -1 : 1);
-const KV = ['profile', 'plan', 'key', 'boxRun', 'backup', 'face', 'figures', 'seen', 'okey', 'survey', 'proposal', 'oldPlan', 'later', 'start'];
+const KV = ['profile', 'plan', 'key', 'boxRun', 'backup', 'face', 'figures', 'seen', 'survey', 'proposal', 'oldPlan', 'later', 'start'];
 
 async function loadState() {
   for (const k of KV) S[k] = await db.get(k);
@@ -454,8 +454,7 @@ const VIEWS = {
         <li><button data-do="profile"><span>Profil<small>Name, Alter, Größe</small></span></button></li>
         <li><button data-do="loadFigures"><span>Figuren laden<small>${S.figures ? `${Object.keys(S.figures).length} Bilder geladen` : 'Datei „Level Figuren.json“ aus iCloud Drive'}</small></span></button></li>
         <li><button data-do="face"><span>Gesicht für die Übungen<small>${S.face?.selfie ? 'Aus deinem Selfie' : S.face?.src ? 'Aus deinem Spiegelfoto' : 'Noch keins'}</small></span></button></li>
-        <li><button data-do="okey"><span>OpenAI für den Trainingsplan<small>${S.okey ? 'Eingerichtet' : 'Noch nicht eingerichtet'}</small></span></button></li>
-        <li><button data-do="key"><span>Claude-Einschätzung<small>${S.key ? 'Eingerichtet' : 'Noch nicht eingerichtet'}</small></span></button></li>
+        <li><button data-do="key"><span>Claude verbinden<small>${S.key ? 'Eingerichtet' : 'Noch nicht eingerichtet'}</small></span></button></li>
         <li><button data-do="backup"><span>Sicherung erstellen<small>${S.backup ? `Zuletzt am ${date(S.backup)}` : 'Noch keine. Deine Daten liegen nur auf diesem Gerät.'}</small></span></button></li>
         <li><button data-do="restore"><span>Sicherung einspielen<small>Ersetzt den aktuellen Stand</small></span></button></li>
       </ul></div></section>`;
@@ -764,18 +763,18 @@ const reviewDue = () => today() >= L.nextReview(S.plan.since);
 function reviewCard() {
   if (S.proposal) return '<article class="card due"><h2>Dein neuer Plan ist fertig</h2><p>Schau ihn dir an und übernimm ihn, wenn er passt.</p><div class="pills"><button class="pill" data-do="proposal">Vorschlag ansehen</button></div></article>';
   if (!reviewDue() || today() < (S.later ?? '')) return '';
-  return '<article class="card due"><h2>Zeit für einen neuen Plan</h2><p>Drei Monate sind rum. Sag kurz, wie du stehst, dann passt ChatGPT dein Training an.</p><div class="pills two"><button class="pill ghost" data-do="laterPlan">In einer Woche</button><button class="pill" data-do="survey">Umfrage starten</button></div></article>';
+  return '<article class="card due"><h2>Zeit für einen neuen Plan</h2><p>Drei Monate sind rum. Sag kurz, wie du stehst, dann passt Claude dein Training an.</p><div class="pills two"><button class="pill ghost" data-do="laterPlan">In einer Woche</button><button class="pill" data-do="survey">Umfrage starten</button></div></article>';
 }
 
 /** Lässt aus der Umfrage einen Vorschlag erstellen, mit `wish` eine geänderte Fassung des letzten. */
 async function makePlan(wish = '') {
-  if (!S.okey) return A.okey('plan');
+  if (!S.key) return A.key('plan');
   const recent = S.sessions.filter((x) => x.date > L.addDays(today(), -91));
   const count = (type) => recent.filter((x) => x.type === type).length;
   const stats = { visits: L.visits(recent), boxing: count('boxen'), pauses: count('pause'), startKg: S.weights[0]?.kg };
-  sheet(`<div class="busy" role="status">ChatGPT baut deinen Plan<small>Das kann eine Minute dauern. Lass die App so lange offen.</small></div>`);
+  sheet(`<div class="busy" role="status">Claude baut deinen Plan<small>Das kann eine Minute dauern. Lass die App so lange offen.</small></div>`);
   try {
-    const plan = await createPlan(S.okey, { profile: S.profile, survey: S.survey, plan: S.plan.days, stats }, { preferred: CATALOG.filter((n) => S.figures?.[poseFor(n)]), previous: wish && S.proposal?.answer, wish });
+    const plan = await createPlan(S.key, { profile: S.profile, survey: S.survey, plan: S.plan.days, stats }, { preferred: CATALOG.filter((n) => S.figures?.[poseFor(n)]), previous: wish && S.proposal?.answer, wish });
     await setKv('proposal', plan);
     A.proposal();
   } catch (e) {
@@ -1013,9 +1012,11 @@ const A = {
       throw e;
     }
   },
-  key() {
-    sheet(`${head('Claude-Einschätzung')}<p>Die App misst Schultern und Taille selbst, direkt auf dem Handy. Claude beurteilt zusätzlich, was sich sichtbar verändert hat.</p><p style="margin-top:10px">Dafür brauchst du einen API-Schlüssel von platform.claude.com. Beim Tippen auf „Einschätzung“ gehen dein Startfoto, das vorherige und das aktuelle Foto an Anthropic.</p>
-      <form data-form="key"><label class="field">API-Schlüssel<input name="key" type="password" autocomplete="off" placeholder="sk-ant-…" ${S.key ? '' : 'required'}></label><div class="pills${S.key ? ' two' : ''}">${S.key ? '<button type="button" class="pill ghost" data-do="delKey">Entfernen</button>' : ''}<button class="pill">Speichern</button></div></form>`);
+  key(next = '') {
+    sheet(`${head('Claude verbinden')}<p>Claude passt deinen Trainingsplan an und beurteilt auf Wunsch deine Fotos. Dafür braucht die App einen API-Schlüssel mit Guthaben von platform.claude.com. Ein Plan kostet wenige Cent.</p>
+      <p class="note">Bei Claude Max, Ultra und Team ist jeden Monat Guthaben dabei. Freischalten kannst du es auf claude.ai unter Einstellungen, Abrechnung.</p>
+      <p class="sub note">Der Schlüssel bleibt auf diesem Gerät. Für den Plan gehen deine Antworten, dein Plan, Alter, Größe, Gewicht und Trainingszahlen an Anthropic. Fotos nur, wenn du eine Einschätzung anforderst.</p>
+      <form data-form="key" data-next="${next}"><label class="field">API-Schlüssel<input name="key" type="password" autocomplete="off" placeholder="sk-ant-…" ${S.key ? '' : 'required'}></label><div class="pills${S.key ? ' two' : ''}">${S.key ? '<button type="button" class="pill ghost" data-do="delKey">Entfernen</button>' : ''}<button class="pill">${next ? 'Speichern und Plan erstellen' : 'Speichern'}</button></div></form>`);
   },
   async delKey() {
     await setKv('key', null);
@@ -1028,7 +1029,7 @@ const A = {
     const old = S.survey;
     const best = strongest('klimmzug');
     const val = (x) => (x === null || x === undefined ? '' : num(x, 1));
-    sheet(`${head('Wie stehst du gerade?', '<p class="sub">Danach baut ChatGPT deinen neuen Plan.</p>')}<form data-form="survey" class="survey">
+    sheet(`${head('Wie stehst du gerade?', '<p class="sub">Danach baut Claude deinen neuen Plan.</p>')}<form data-form="survey" class="survey">
       ${choice('feel', 'Dein Plan ist insgesamt', FEEL, [old?.feel ?? FEEL[1]])}
       ${choice('time', 'So lange brauchst du pro Training', TIMES, [old?.time ?? TIMES[1]])}
       <fieldset><legend>Was soll raus?</legend><p class="sub">Tipp an, was du austauschen willst.</p><div class="swap">${planExercises().map((e, i) => `<label><input type="checkbox" name="swap" value="${esc(e.name)}"${old?.swap?.includes(e.name) ? ' checked' : ''}>${fig(fullName(e), i)}<i>${icon('x')}</i><span>${esc(e.name)}</span></label>`).join('')}</div></fieldset>
@@ -1079,16 +1080,6 @@ const A = {
     await setKv('oldPlan', now);
     closeSheet();
     toast('Vorheriger Plan ist zurück.');
-  },
-  okey(next = '') {
-    sheet(`${head('OpenAI verbinden')}<p>Damit ChatGPT deinen Plan anpassen kann, braucht die App einen API-Schlüssel mit Guthaben von platform.openai.com. Ein Plan kostet wenige Cent.</p>
-      <p class="note">Mit ChatGPT Pro oder Business gibt es jeden Monat Guthaben gratis dazu. Freischalten kannst du es in ChatGPT unter Einstellungen, Abrechnung.</p>
-      <p class="sub note">Der Schlüssel bleibt auf diesem Gerät. An OpenAI gehen deine Antworten, dein Plan, Alter, Größe, Gewicht und Trainingszahlen. Fotos und Name nicht.</p>
-      <form data-form="okey" data-next="${next}"><label class="field">API-Schlüssel<input name="key" type="password" autocomplete="off" placeholder="sk-…" ${S.okey ? '' : 'required'}></label><div class="pills${S.okey ? ' two' : ''}">${S.okey ? '<button type="button" class="pill ghost" data-do="delOkey">Entfernen</button>' : ''}<button class="pill">${next ? 'Speichern und Plan erstellen' : 'Speichern'}</button></div></form>`);
-  },
-  async delOkey() {
-    await setKv('okey', null);
-    closeSheet();
   },
 
   async backup() {
@@ -1181,14 +1172,9 @@ const FORMS = {
     await makePlan();
   },
   tweak: (f) => makePlan(f.wish.trim()),
-  async okey(f, form) {
-    if (f.key) await setKv('okey', f.key.trim());
-    if (form.dataset.next) return makePlan();
-    closeSheet();
-    toast('Schlüssel gespeichert.');
-  },
-  async key(f) {
+  async key(f, form) {
     if (f.key) await setKv('key', f.key.trim());
+    if (form.dataset.next) return makePlan();
     closeSheet();
     toast('Schlüssel gespeichert.');
   },
