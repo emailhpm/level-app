@@ -47,7 +47,8 @@ export async function send(sub, { title, body }, { jwk, app }) {
       // Nach vier Stunden ist eine Erinnerung an heute nichts mehr wert.
       ttl: '14400',
       urgency: 'normal',
-      topic: 'level',
+      // Apple liest das als Base64: Eine Länge, die durch 4 geteilt den Rest 1 lässt, lehnt es ab.
+      topic: 'levelapp',
     },
     body: await encrypt(text, sub.keys),
   });

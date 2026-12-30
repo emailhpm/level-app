@@ -44,7 +44,11 @@ async function handle(req, env) {
   if (!Array.isArray(state?.sessions)) return reply({ error: 'state' }, 400);
   if (body.do === 'test') {
     const res = await send(sub, TEST, options(env));
-    if (!res.ok) return reply({ error: 'push', status: res.status, detail: (await res.text()).slice(0, 200) }, 502);
+    if (!res.ok) {
+      const detail = `${res.status} ${(await res.text()).slice(0, 200)}`;
+      console.error('Test fehlgeschlagen', detail);
+      return reply({ error: 'push', detail }, 502);
+    }
   }
   const old = await env.DEVICES.get(key, 'json');
   await env.DEVICES.put(key, JSON.stringify({ sub, state, sent: old?.sent ?? {} }));

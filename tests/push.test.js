@@ -107,6 +107,10 @@ test('Dienst nimmt nur Geräte mit Code und echter Push-Adresse an', async () =>
   expect([store.size, pushes.length]).toEqual([0, 0]);
   expect(await post({ do: 'test', code: 'geheim', sub, state: s })).toBe(200);
   expect([store.size, pushes.length]).toEqual([1, 1]);
+  // Apple verlangt gültiges Base64 ohne Füllzeichen, sonst kommt BadWebPushTopic.
+  const { topic } = pushes[0].headers;
+  expect(topic).toMatch(/^[\w-]{1,32}$/);
+  expect(topic.length % 4).not.toBe(1);
   expect(await post({ do: 'off', code: 'geheim', sub })).toBe(200);
   expect(store.size).toBe(0);
 });

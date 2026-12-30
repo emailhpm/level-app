@@ -11,7 +11,10 @@ async function call(what, code, sub, state) {
     throw new Error('Der Erinnerungsdienst ist nicht erreichbar. Prüf dein Internet.');
   });
   if (res.status === 401) throw new Error('Der Code stimmt nicht.');
-  if (!res.ok) throw new Error('Die Mitteilung konnte nicht verschickt werden. Versuch es später noch einmal.');
+  if (!res.ok) {
+    const { error, detail } = await res.json().catch(() => ({}));
+    throw new Error(`Die Mitteilung konnte nicht verschickt werden: ${detail ?? error ?? res.status}`);
+  }
 }
 
 async function subscription() {
