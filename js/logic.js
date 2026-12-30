@@ -5,8 +5,8 @@ export const GOAL = { from: '2027-01-01', until: '2027-12-31', week: 3, pauses: 
 
 /** Kraftziele. `each`: Wiederholungen in jedem Satz, `total`: Summe über alle Sätze, `start`: Stand beim Festlegen. */
 export const CHALLENGES = {
-  klimmzug: { name: 'Klimmzüge', title: '3 × 15 Klimmzüge', sets: 3, each: 15, start: 0 },
-  situp: { name: 'Sit-ups', title: '150 Sit-ups', sets: 4, total: 150, start: 100 },
+  klimmzug: { name: 'Klimmzüge', title: '4 × 15 Klimmzüge', sets: 4, each: 15, start: 0 },
+  situp: { name: 'Sit-ups', title: '200 Sit-ups', sets: 5, total: 200, start: 100 },
 };
 
 /** Level nach Gym-Besuchen, die Lager am Berg. Das letzte ist der Gipfel. */

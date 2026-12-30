@@ -3,15 +3,15 @@ import * as P from '../js/planner.js';
 import { nextReview, parsePlan, formatPlan } from '../js/logic.js';
 import { poseFor } from '../js/figure.js';
 
-const ex = (name, sets = 3, min = 8, max = 12, extra = {}) => ({ name, note: '', sets, reps_min: min, reps_max: max, seconds: false, weight_kg: null, ...extra });
+const ex = (name, sets = 3, min = 8, max = 12, extra = {}) => ({ name, note: '', sets, reps_min: min, reps_max: max, seconds: false, ...extra });
 const good = () => ({
   summary: 's', changes: ['c'],
   days: [
-    { name: 'Push', focus: 'Brust', exercises: [ex('Bankdrücken', 4, 6, 10, { weight_kg: 62.5 }), ex('Schulterdrücken'), ex('Beinpresse'), ex('Butterfly'), ex('Seitheben', 4), ex('Trizepsdrücken'), ex('Plank', 3, 30, 60, { seconds: true })] },
+    { name: 'Push', focus: 'Brust', exercises: [ex('Bankdrücken', 4, 6, 10), ex('Schulterdrücken'), ex('Beinpresse'), ex('Butterfly'), ex('Seitheben', 4), ex('Trizepsdrücken'), ex('Plank', 3, 30, 60, { seconds: true })] },
     { name: 'Pull', focus: 'Rücken', exercises: [ex('Klimmzüge', 4, null, null), ex('Kabelrudern'), ex('Rudern Maschine', 3, 8, 12, { note: '(eng)' }), ex('Beinbeuger'), ex('SZ-Curls'), ex('Hammercurls'), ex('Sit-ups', 4, 25, 30)] },
   ],
 });
-const facts = { profile: { alter: 30, cm: 181 }, plan: parsePlan('Push:\nBankdrücken 4x6-10'), stats: { visits: 30, boxing: 10, pauses: 2, startKg: 74 }, survey: { kg: 76, feel: 'Passt', time: '50 bis 60 Minuten', focus: ['Brust'], pain: '', wish: '', pullups: 8, situps: 110, exercises: [{ name: 'Bankdrücken', state: 'Zu leicht', kg: 62.5 }] } };
+const facts = { profile: { alter: 30, cm: 181 }, plan: parsePlan('Push:\nBankdrücken 4x6-10'), stats: { visits: 30, boxing: 10, pauses: 2, startKg: 74 }, survey: { kg: 76, feel: 'Passt', time: '50 bis 60 Minuten', focus: ['Brust'], pain: '', wish: '', pullups: 8, situps: 110, swap: ['Crunches'] } };
 
 const realFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = realFetch; });
@@ -40,7 +40,7 @@ test('Der aktuelle Push/Pull-Plan passt in 50 bis 60 Minuten', async () => {
 
 test('Antwort wird zum Plan, der den Texteditor unverändert übersteht', () => {
   const days = P.toDays(good());
-  expect(days[0].exercises[0]).toEqual({ name: 'Bankdrücken', sets: 4, repsMin: 6, reps: 10, unit: '', kg: 62.5 });
+  expect(days[0].exercises[0]).toEqual({ name: 'Bankdrücken', sets: 4, repsMin: 6, reps: 10, unit: '', kg: null });
   expect(days[1].exercises[0]).toMatchObject({ name: 'Klimmzüge', reps: null });
   expect(days[1].exercises[2].note).toBe('eng');
   expect(parsePlan(formatPlan(days))).toEqual(days);
@@ -61,7 +61,7 @@ test('Guter Vorschlag braucht einen Aufruf, enthält weder Namen noch Schlüssel
   expect(calls).toHaveLength(1);
   expect(calls[0].store).toBe(false);
   expect(JSON.stringify(calls[0])).not.toContain('sk-geheim');
-  expect(calls[0].input[0].content).toContain('Bankdrücken: Zu leicht, aktuell 62,5 kg');
+  expect(calls[0].input[0].content).toContain('Austauschen: Crunches.');
   expect(p.days.map(P.duration).every((m) => m >= 50 && m <= 60)).toBe(true);
 });
 

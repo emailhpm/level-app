@@ -64,10 +64,10 @@ const today = () => L.toDay();
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const pct = (x) => `${Math.abs(x) < 0.0005 ? '±' : x > 0 ? '+' : '−'}${num(Math.abs(x * 100), 1)} %`;
 
-const S = { tab: 'heute', month: null, entry: null, profile: null, plan: null, key: null, boxRun: null, backup: null, face: null, figures: null, seen: 0, burn: null, okey: null, survey: null, proposal: null, oldPlan: null, later: null, sessions: [], weights: [], photos: [] };
+const S = { tab: 'heute', month: null, entry: null, profile: null, plan: null, key: null, boxRun: null, backup: null, face: null, figures: null, seen: 0, burn: null, okey: null, survey: null, proposal: null, oldPlan: null, later: null, start: null, sessions: [], weights: [], photos: [] };
 // `at` ordnet mehrere Einträge vom selben Tag, sonst wäre unklar, welches Foto das Startfoto ist.
 const byTime = (a, b) => (a.date === b.date ? a.at - b.at : a.date < b.date ? -1 : 1);
-const KV = ['profile', 'plan', 'key', 'boxRun', 'backup', 'face', 'figures', 'seen', 'okey', 'survey', 'proposal', 'oldPlan', 'later'];
+const KV = ['profile', 'plan', 'key', 'boxRun', 'backup', 'face', 'figures', 'seen', 'okey', 'survey', 'proposal', 'oldPlan', 'later', 'start'];
 
 async function loadState() {
   for (const k of KV) S[k] = await db.get(k);
@@ -92,7 +92,7 @@ function url(photo, kind = 'blob') {
   return urls.get(k);
 }
 const me = () => S.photos.findLast((p) => p.cutout);
-const meImg = (cls = 'me') => (me() ? `<img class="${cls}" src="${url(me(), 'cutout')}" alt="">` : '');
+const meImg = (cls = 'me') => (me() ? `<img decoding="sync" class="${cls}" src="${url(me(), 'cutout')}" alt="">` : '');
 /* ---------- Übungsfiguren ---------- */
 
 /** Kopf und Hautton der Figuren. Ohne Gesicht zeichnet figure.js einen Platzhalter. */
@@ -124,9 +124,11 @@ function pic(key) {
   if (!pics.has(key)) pics.set(key, URL.createObjectURL(S.figures[key]));
   return pics.get(key);
 }
+/** Landet als Bildquelle im HTML, deshalb nur echte Bilddaten zulassen. */
+const IMAGE = /^data:image\/(png|webp|jpeg);base64,[\w+/=]+$/;
 /** Übernimmt Bilder als Data-URLs. Andere Inhalte werden verworfen. */
 async function addFigures(map) {
-  const good = Object.entries(map).filter(([k, v]) => /^[\w-]+$/.test(k) && /^data:image\/(png|webp|jpeg);base64,[\w+/=]+$/.test(v));
+  const good = Object.entries(map).filter(([k, v]) => /^[\w-]+$/.test(k) && IMAGE.test(v));
   if (!good.length) throw new Error('In dieser Datei sind keine Figuren.');
   for (const [k] of good) {
     URL.revokeObjectURL(pics.get(k));
@@ -239,8 +241,8 @@ function moodLine() {
 }
 
 const range = (min, max) => (min ? `${min}–${max}` : max);
-const target = (e) => `${e.setsMin ? `${e.setsMin}–` : ''}${plural(e.sets, 'Satz', 'Sätze')} × ${e.reps ? range(e.repsMin, e.reps) : 'Maximum'}${e.unit ? ' Sekunden' : ''}${e.kg ? `, ${num(e.kg, 1)} kg` : ''}`;
-const faceImg = () => (pic('portrait') ? `<img class="portrait" decoding="sync" src="${pic('portrait')}" alt="">` : S.face?.src ? `<img src="${S.face.src}" alt="">` : esc(S.profile.name[0] ?? ''));
+const target = (e) => `${e.setsMin ? `${e.setsMin}–` : ''}${plural(e.sets, 'Satz', 'Sätze')} × ${e.reps ? range(e.repsMin, e.reps) : 'Maximum'}${e.unit ? ' Sekunden' : ''}`;
+const faceImg = () => (pic('portrait') ? `<img class="portrait" decoding="sync" src="${pic('portrait')}" alt="">` : S.face?.src ? `<img decoding="sync" src="${S.face.src}" alt="">` : esc(S.profile.name[0] ?? ''));
 const hours = (min) => (min < 60 ? `${num(min)} min` : `${Math.floor(min / 60)}:${String(Math.round(min % 60)).padStart(2, '0')} h`);
 const nextName = () => S.plan.days[L.nextDay(S.plan.days, S.sessions)].name;
 
@@ -265,7 +267,7 @@ function mountain() {
   const lv = L.levelFor(n);
   const lead = L.lead(S.sessions, today());
   const climber = pic('klettern');
-  return `<button class="berg" data-do="tab" data-arg="ich" data-n="${n}"><span class="view"><img class="bg" src="img/berg.webp" alt="">
+  return `<button class="berg" data-do="tab" data-arg="ich" data-n="${n}"><span class="view"><img decoding="sync" class="bg" src="img/berg.webp" alt="">
     <svg viewBox="0 0 1122 1402" aria-hidden="true"><path class="way" d="${trailPath}"/><path class="gone" d="${trailPath}"/><g class="camps"></g>
       <g class="flag" transform="translate(866 392)"><path d="M0 0V-92" stroke="#fff" stroke-width="7" stroke-linecap="round"/><path class="cloth" d="M3-90C30-104 48-76 82-90V-46C48-32 30-60 3-46Z"/></g></svg>
     <span class="climber${climber ? '' : ' pin'}">${climber ? `<img decoding="sync" src="${climber}" alt="">` : faceImg()}</span>
@@ -355,18 +357,31 @@ function challenge(type) {
   return `<div class="card pull">${fig(c.name, c.each ? 1 : 4)}<h2>${c.title}</h2>${best?.done ? `<mark>Geschafft am ${shortDate(best.date)}</mark>` : ''}<ul>${bars}</ul><p class="sub">${text}</p><button class="pill" data-do="attempt" data-arg="${type}">Versuch eintragen</button></div>`;
 }
 
+/** Startfoto neben dem neuesten. Fotos vom Starttag gelten noch nicht als Fortschritt. */
+const latest = (list) => (list.at(-1)?.date > list[0]?.date ? list.at(-1) : list[0]);
+function photoCard() {
+  const first = S.photos[0];
+  const last = latest(S.photos);
+  const next = last && L.addDays(last.date, PHOTO_EVERY);
+  const due = !next || today() >= next;
+  const frame = (p, name) => `<button class="frame" data-do="tab" data-arg="erfolge" aria-label="${name}, ${date(p.date)}. Vergleich ansehen">${aligned(p)}<em>${name}, ${shortDate(p.date)}</em></button>`;
+  const slot = (title, text) => `<button class="frame empty" data-do="photo">${icon('camera')}<b>${title}</b><small>${text}</small></button>`;
+  return `<section class="card shots"><h2>Fortschritt in Bildern</h2><p class="sub">Alle zwei Wochen ein Foto. Gleicher Spiegel, gleiches Licht, gleiche Pose.</p>
+    <div class="duo">${first ? frame(first, 'Start') : slot('Startfoto', 'Damit fängt alles an')}${last === first ? slot('Nächstes Foto', due ? 'Jetzt aufnehmen' : `am ${date(next, { day: 'numeric', month: 'long' })}`) : frame(last, 'Zuletzt')}</div>
+    ${due ? `<div class="pills"><button class="pill" data-do="photo">${icon('camera')}Foto aufnehmen</button></div>` : last === first ? '' : `<p class="sub">Nächstes Foto am ${date(next, { day: 'numeric', month: 'long' })}.</p>`}</section>`;
+}
+
 const VIEWS = {
   heute() {
-    const photoDue = !S.photos.length || L.daysBetween(S.photos.at(-1).date, today()) >= PHOTO_EVERY;
     return `<header class="hello"><div><p class="sub">Hallo ${esc(S.profile.name)}</p><h1>${moodLine()}</h1></div><button class="avatar" data-do="tab" data-arg="ich" aria-label="Dein Profil">${faceImg()}</button></header>
       ${todayCard()}
       ${reviewCard()}
       ${calendar()}
       ${mountain()}
+      ${photoCard()}
       ${shortcuts()}
-      ${S.figures ? '' : '<article class="card"><h2>Deine neuen Figuren laden</h2><p>Die Datei „Level Figuren.json“ liegt in iCloud Drive. Einmal auswählen, dann machst du alle Übungen selbst vor.</p><div class="pills"><button class="pill" data-do="loadFigures">Datei auswählen</button></div></article>'}
-      <section class="section"><header><h2>Kraftziele</h2></header>${Object.keys(L.CHALLENGES).map(challenge).join('')}</section>
-      ${photoDue ? '<article class="card"><h2>Zeit für ein Foto</h2><p>Alle zwei Wochen reicht. Gleicher Spiegel, gleiches Licht, gleiche Pose.</p><div class="pills"><button class="pill" data-do="photo">Foto aufnehmen</button></div></article>' : ''}`;
+      ${S.figures ? '' : '<article class="card"><h2>Deine neuen Figuren laden</h2><p>Die Datei „Level Figuren.json“ liegt in iCloud Drive. Einmal auswählen, dann machst du alle Übungen selbst vor und dein Startfoto ist gesetzt.</p><div class="pills"><button class="pill" data-do="loadFigures">Datei auswählen</button></div></article>'}
+      <section class="section"><header><h2>Kraftziele</h2></header>${Object.keys(L.CHALLENGES).map(challenge).join('')}</section>`;
   },
 
   training() {
@@ -402,7 +417,7 @@ const VIEWS = {
 
   erfolge() {
     const first = S.photos[0];
-    const last = S.photos.at(-1);
+    const last = latest(S.photos);
     return `<header class="hello"><h1>Erfolge</h1></header>
       ${
         !first
@@ -457,7 +472,7 @@ function aligned(p) {
 }
 
 function formText(base, cur) {
-  if (base === cur) return 'Das ist dein Startwert. Jedes weitere Foto wird damit verglichen.';
+  if (base.id === cur.id) return 'Das ist dein Startwert. Jedes weitere Foto wird damit verglichen.';
   const { v } = L.compareForm(base.metrics, cur.metrics);
   if (Math.abs(v) < L.FORM_NOISE) return 'Noch kein sicherer Unterschied zum Start. Kleine Abweichungen kommen von Pose und Abstand.';
   return v > 0
@@ -474,7 +489,7 @@ const spark = (vals, color, area) => {
 };
 function stats() {
   const shots = S.photos.filter((x) => x.metrics);
-  const [base, cur] = [shots[0], shots.at(-1)];
+  const [base, cur] = [shots[0], latest(shots)];
   const kg = S.weights.at(-1)?.kg;
   const diff = kg - S.weights[0]?.kg;
   const v = base && L.compareForm(base.metrics, cur.metrics).v;
@@ -483,7 +498,7 @@ function stats() {
     const c = L.CHALLENGES[type];
     const list = L.attempts(S.sessions, type);
     const last = list.at(-1);
-    return tile(color, ic, c.name, last ? (c.each ? last.sets.join(', ') : num(last.total)) : c.start || 'Offen', last ? `am ${shortDate(last.date)}, Ziel ${c.each ? `${c.sets} × ${c.each}` : c.total}` : `Ziel ${c.each ? `${c.sets} × ${c.each}` : c.total}`, spark(list.map((t) => t.share), stroke, true), `attempt" data-arg="${type}`);
+    return tile(color, ic, c.name, last ? (c.each ? last.sets.join(', ') : num(last.total)) : c.start || 'Offen', last ? `am ${shortDate(last.date)}, Ziel ${c.each ? `${c.sets}&nbsp;×&nbsp;${c.each}` : c.total}` : `Ziel ${c.each ? `${c.sets}&nbsp;×&nbsp;${c.each}` : c.total}`, spark(list.map((t) => t.share), stroke, true), `attempt" data-arg="${type}`);
   };
   return `<div class="stats">
     ${tile('c2', 'scale', 'Gewicht', kg ? `${num(kg, 1)} kg` : 'Offen', kg ? (diff ? `${diff > 0 ? '+' : '−'}${num(Math.abs(diff), 1)} kg seit Start` : 'Startgewicht') : 'Jetzt eintragen', spark(S.weights.map((x) => x.kg), '#E23D2A'), 'weight')}
@@ -549,7 +564,7 @@ function renderStart() {
   $('#view').innerHTML = `<h1>2027 fängt heute an.</h1><p class="lead">Hallo ${val('n') || 'du'}. Du startest als Lappen, der Rest liegt an dir.</p>
     <form data-form="start"><label class="field">Name<input name="name" required value="${val('n')}" autocomplete="given-name"></label>
     <div class="fields"><label class="field">Gewicht in kg<input name="kg" required inputmode="decimal" value="${val('kg')}"></label><label class="field">Größe in cm<input name="cm" required inputmode="numeric" value="${val('cm')}"></label><label class="field">Alter<input name="alter" required inputmode="numeric" value="${val('alter')}"></label></div>
-    <button type="button" class="photo-pick" data-do="startShot"><i>${icon('camera')}</i><span>Startfoto auswählen</span></button>
+    <button type="button" class="photo-pick" data-do="startShot">${S.start ? `<img decoding="sync" src="${URL.createObjectURL(S.start.blob)}" alt=""><span>Dein Startfoto ist schon da. Tippen zum Ändern.</span>` : `<i>${icon('camera')}</i><span>Startfoto auswählen</span>`}</button>
     <button class="slide"><i>${icon('arrow')}</i>Als Lappen starten${icon('chevrons')}</button></form>
     <p class="note">Alles bleibt auf diesem Gerät. Es gibt kein Konto und keinen Server.</p>`;
 }
@@ -575,7 +590,16 @@ async function measure(photo) {
   return analyse(photo instanceof Blob ? await toCanvas(photo, 1600) : photo);
 }
 
-async function savePhoto(canvas, day) {
+/** Setzt das Startfoto aus Datei oder Link. Ohne Profil wartet es, bis die App eingerichtet ist. */
+async function setStart({ date: day, image }) {
+  if (!/^\d{4}-\d\d-\d\d$/.test(day) || !IMAGE.test(image)) throw new Error('Das Startfoto in der Datei ist beschädigt.');
+  const blob = db.fromDataUrl(image);
+  if (S.profile) photoDone(await savePhoto(await toCanvas(blob, 1600), day, 'start'));
+  else await setKv('start', { date: day, blob });
+}
+
+/** Das Foto mit der Kennung „start“ steht an seinem Tag immer vorn und ersetzt ein früher geladenes. */
+async function savePhoto(canvas, day, id = crypto.randomUUID()) {
   sheet('<div class="busy" role="status">Messe Schultern und Taille</div>');
   const blob = await new Promise((ok) => canvas.toBlob(ok, 'image/jpeg', 0.88));
   let res = null;
@@ -586,7 +610,8 @@ async function savePhoto(canvas, day) {
     console.error(e);
     problem = 'Die Messung hat nicht geklappt. Das Foto ist gespeichert, du kannst es später unter „Alle Fotos“ messen.';
   }
-  const photo = { id: crypto.randomUUID(), at: Date.now(), date: day, w: canvas.width, h: canvas.height, blob, cutout: res?.cutout ?? null, metrics: res?.metrics ?? null, anchor: res?.anchor ?? null };
+  for (const kind of ['blob', 'cutout']) urls.delete(id + kind);
+  const photo = { id, at: id === 'start' ? 0 : Date.now(), date: day, w: canvas.width, h: canvas.height, blob, cutout: res?.cutout ?? null, metrics: res?.metrics ?? null, anchor: res?.anchor ?? null };
   await save('photos', photo);
   await ensureFace().catch(console.error);
   return { photo, problem: res ? null : problem };
@@ -594,7 +619,7 @@ async function savePhoto(canvas, day) {
 
 function photoDone({ photo, problem }) {
   const base = S.photos.find((p) => p.metrics);
-  sheet(`${head('Foto gespeichert')}
+  sheet(`${head(photo.id === 'start' ? 'Startfoto gesetzt' : 'Foto gespeichert')}
     <p style="margin-top:14px">${problem ?? formText(base, photo)}</p>
     <div class="pills"><button class="pill" data-do="tab" data-arg="erfolge">Vergleich ansehen</button></div>`);
 }
@@ -602,7 +627,7 @@ function photoDone({ photo, problem }) {
 let shot = null;
 function previewShot(canvas, day = today()) {
   shot = canvas;
-  sheet(`${head('Foto speichern')}<form data-form="photo"><img src="${canvas.toDataURL('image/jpeg', 0.8)}" alt="Neues Foto" style="display:block;max-height:46dvh;max-width:100%;margin:16px auto 0;border-radius:22px">
+  sheet(`${head('Foto speichern')}<form data-form="photo"><img decoding="sync" src="${canvas.toDataURL('image/jpeg', 0.8)}" alt="Neues Foto" style="display:block;max-height:46dvh;max-width:100%;margin:16px auto 0;border-radius:22px">
     <label class="field">Datum<input type="date" name="date" value="${day}" max="${today()}" required></label>
     <div class="pills two"><button type="button" class="pill ghost" data-do="photo">Neu aufnehmen</button><button class="pill">Speichern</button></div></form>`);
 }
@@ -616,7 +641,7 @@ async function camera(facing = 'environment') {
   const ghost = S.photos.at(-1);
   sheet(
     `${head('Foto aufnehmen', ghost ? `<p>Stell dich so hin wie am ${date(ghost.date, { day: 'numeric', month: 'long' })}.</p>` : '')}
-    <div class="cam"><video autoplay playsinline muted class="${facing === 'user' ? 'front' : ''}"></video>${ghost ? `<img src="${url(ghost)}" alt="">` : ''}<div class="count" aria-live="assertive"></div></div>
+    <div class="cam"><video autoplay playsinline muted class="${facing === 'user' ? 'front' : ''}"></video>${ghost ? `<img decoding="sync" src="${url(ghost)}" alt="">` : ''}<div class="count" aria-live="assertive"></div></div>
     <div class="cam-row"><button class="round" data-do="camera" data-arg="${facing === 'user' ? 'environment' : 'user'}" aria-label="Kamera wechseln">${icon('flip')}</button><button class="shutter" data-do="shoot" data-arg="0" aria-label="Auslösen"></button><button class="round" data-do="shoot" data-arg="5" aria-label="Mit 5 Sekunden Verzögerung auslösen">${icon('clock')}</button></div>`,
     'full',
     () => stream.getTracks().forEach((t) => t.stop()),
@@ -730,9 +755,6 @@ async function boxDone(minutes) {
 const FEEL = ['Zu leicht', 'Passend', 'Zu schwer'];
 const TIMES = ['Unter 50 min', '50–60 min', 'Über 60 min'];
 const FOCUS = ['Brust', 'Schultern', 'Rücken', 'Arme', 'Bauch', 'Beine', 'Klimmzüge'];
-const STATES = ['Läuft gut', 'Zu leicht', 'Zu schwer', 'Austauschen'];
-/** Figuren von Übungen ohne Gewichtsangabe. */
-const BODYWEIGHT = new Set(['liegestuetz', 'klimmzug', 'dips', 'plank', 'crunch', 'beinheben', 'rueckenstrecker']);
 
 const choice = (name, legend, options, picked, type = 'radio') =>
   `<fieldset class="choice"><legend>${legend}</legend>${options.map((o) => `<label><input type="${type}" name="${name}" value="${o}"${picked.includes(o) ? ' checked' : ''}><span>${o}</span></label>`).join('')}</fieldset>`;
@@ -827,6 +849,7 @@ const A = {
     if (data.app !== 'level-figuren') throw new Error('Das ist nicht die Datei „Level Figuren.json“.');
     const n = await addFigures(data.figures);
     render();
+    if (data.start) return setStart(data.start);
     toast(`${n} Bilder geladen.`);
   },
   exercise(name) {
@@ -851,7 +874,7 @@ const A = {
       throw e;
     }
     if (faces.length === 1) return A.pickFace(0);
-    if (faces.length) return sheet(`${head('Wer bist du?')}<div class="faces">${faces.map((f, i) => `<button data-do="pickFace" data-arg="${i}" aria-label="Person ${i + 1} von links"><img src="${f.src}" alt=""></button>`).join('')}</div>`);
+    if (faces.length) return sheet(`${head('Wer bist du?')}<div class="faces">${faces.map((f, i) => `<button data-do="pickFace" data-arg="${i}" aria-label="Person ${i + 1} von links"><img decoding="sync" src="${f.src}" alt=""></button>`).join('')}</div>`);
     closeSheet();
     toast('Kein Gesicht erkannt. Nimm ein Foto von vorn, mit Schultern im Bild.');
   },
@@ -914,7 +937,7 @@ const A = {
   async startShot(_, btn) {
     const file = await pickFile('#pick');
     startShot = await toCanvas(file, 1600);
-    btn.innerHTML = `<img src="${startShot.toDataURL('image/jpeg', 0.7)}" alt=""><span>Startfoto ausgewählt. Tippen zum Ändern.</span>`;
+    btn.innerHTML = `<img decoding="sync" src="${startShot.toDataURL('image/jpeg', 0.7)}" alt=""><span>Startfoto ausgewählt. Tippen zum Ändern.</span>`;
   },
   photo() {
     sheet(`${head('Neues Foto')}<p>Gleicher Ort, gleiches Licht, gleicher Abstand. Arme locker, Schultern und Hüfte im Bild. So misst die App am genauesten.${S.photos.length ? ' Dein letztes Foto liegt in der Kamera als Vorlage über dem Bild.' : ''}</p>
@@ -937,7 +960,7 @@ const A = {
   },
   shot(id) {
     const p = S.photos.find((x) => x.id === id);
-    sheet(`${head(date(p.date))}<img src="${url(p)}" alt="Foto vom ${date(p.date)}" style="display:block;max-height:58dvh;max-width:100%;margin:16px auto 0;border-radius:22px">
+    sheet(`${head(date(p.date))}<img decoding="sync" src="${url(p)}" alt="Foto vom ${date(p.date)}" style="display:block;max-height:58dvh;max-width:100%;margin:16px auto 0;border-radius:22px">
       ${p.ai ? `<p style="margin-top:14px;white-space:pre-line">${esc(p.ai)}</p>` : ''}
       <div class="pills">${p.metrics ? '' : `<button class="pill" data-do="remeasure" data-arg="${id}">Foto messen</button>`}<button class="pill ghost" data-do="judge" data-arg="${id}">Claude um Einschätzung bitten</button><button class="pill ghost" data-do="delPhoto" data-arg="${id}">Foto löschen</button></div>`);
   },
@@ -1005,14 +1028,10 @@ const A = {
     const old = S.survey;
     const best = strongest('klimmzug');
     const val = (x) => (x === null || x === undefined ? '' : num(x, 1));
-    const rows = planExercises().map((e, i) => {
-      const was = old?.exercises.find((x) => x.name === e.name);
-      return `<li>${fig(fullName(e), i)}<div><b>${esc(e.name)}</b><span class="ask"><select name="state${i}" aria-label="${esc(e.name)}: Wie läuft es?">${STATES.map((o) => `<option${o === was?.state ? ' selected' : ''}>${o}</option>`).join('')}</select>${BODYWEIGHT.has(poseFor(fullName(e))) ? '' : `<label><input name="kg${i}" inputmode="decimal" value="${val(e.kg ?? was?.kg)}" placeholder="–" aria-label="${esc(e.name)}: Gewicht in kg"><i>kg</i></label>`}</span></div></li>`;
-    });
     sheet(`${head('Wie stehst du gerade?', '<p class="sub">Danach baut ChatGPT deinen neuen Plan.</p>')}<form data-form="survey" class="survey">
       ${choice('feel', 'Dein Plan ist insgesamt', FEEL, [old?.feel ?? FEEL[1]])}
       ${choice('time', 'So lange brauchst du pro Training', TIMES, [old?.time ?? TIMES[1]])}
-      <fieldset><legend>Deine Übungen</legend><p class="sub">Trag dein aktuelles Arbeitsgewicht ein, soweit du es weißt.</p><ul class="states">${rows.join('')}</ul></fieldset>
+      <fieldset><legend>Was soll raus?</legend><p class="sub">Tipp an, was du austauschen willst.</p><div class="swap">${planExercises().map((e, i) => `<label><input type="checkbox" name="swap" value="${esc(e.name)}"${old?.swap?.includes(e.name) ? ' checked' : ''}>${fig(fullName(e), i)}<i>${icon('x')}</i><span>${esc(e.name)}</span></label>`).join('')}</div></fieldset>
       ${choice('focus', 'Darauf willst du den Fokus legen', FOCUS, old?.focus ?? ['Brust', 'Schultern'], 'checkbox')}
       <div class="fields"><label class="field">Klimmzüge am Stück<input name="pullups" inputmode="numeric" value="${val(best ? Math.max(...best.sets) : old?.pullups)}" placeholder="0"></label><label class="field">Körpergewicht in kg<input name="kg" inputmode="decimal" required value="${val(S.weights.at(-1)?.kg)}"></label></div>
       <label class="field">Schmerzen oder Verletzungen<input name="pain" value="${esc(old?.pain ?? '')}" placeholder="Keine"></label>
@@ -1044,8 +1063,8 @@ const A = {
     await setKv('oldPlan', S.plan);
     await setKv('plan', { days: S.proposal.days, since: today() });
     await setKv('proposal', null);
-    // Gewichte und Stand bleiben für die nächste Umfrage, Wunsch und Bewertungen gelten nur für diese.
-    await setKv('survey', { ...S.survey, wish: '', exercises: S.survey.exercises.map((e) => ({ ...e, state: STATES[0] })) });
+    // Fokus und Stand bleiben für die nächste Umfrage, Wunsch und Tauschliste gelten nur für diese.
+    await setKv('survey', { ...S.survey, wish: '', swap: [] });
     S.tab = 'training';
     doneSheet('Neuer Plan steht.', `Die nächste Anpassung ist am ${date(L.nextReview(today()))}.`);
   },
@@ -1109,9 +1128,10 @@ const FORMS = {
   async start(f) {
     const profile = { name: f.name.trim(), cm: need(f.cm, 'Die Größe'), alter: need(f.alter, 'Das Alter') };
     const kg = need(f.kg, 'Das Gewicht');
-    if (!startShot && !confirm('Ohne Startfoto loslegen? Du kannst es später nachholen.')) return;
+    if (!startShot && !S.start && !confirm('Ohne Startfoto loslegen? Du kannst es später nachholen.')) return;
     await save('weights', { date: today(), kg });
-    const photo = startShot && (await savePhoto(startShot, today()));
+    const photo = startShot ? await savePhoto(startShot, today()) : S.start && (await savePhoto(await toCanvas(S.start.blob, 1600), S.start.date, 'start'));
+    await setKv('start', null);
     await setKv('profile', profile);
     startShot = null;
     navigator.storage?.persist?.();
@@ -1155,8 +1175,8 @@ const FORMS = {
   },
   async survey(f, form) {
     const kg = need(f.kg, 'Das Körpergewicht');
-    const exercises = planExercises().map((e, i) => ({ name: e.name, state: f[`state${i}`], kg: parseNum(f[`kg${i}`]) }));
-    await setKv('survey', { date: today(), kg, feel: f.feel, time: f.time, focus: new FormData(form).getAll('focus'), pain: f.pain.trim(), wish: f.wish.trim(), pullups: parseNum(f.pullups), situps: strongest('situp')?.total ?? L.CHALLENGES.situp.start, exercises });
+    const picked = new FormData(form);
+    await setKv('survey', { date: today(), kg, feel: f.feel, time: f.time, focus: picked.getAll('focus'), swap: picked.getAll('swap'), pain: f.pain.trim(), wish: f.wish.trim(), pullups: parseNum(f.pullups), situps: strongest('situp')?.total ?? L.CHALLENGES.situp.start });
     if (kg !== S.weights.at(-1)?.kg) await save('weights', { date: today(), kg });
     await makePlan();
   },
@@ -1221,10 +1241,15 @@ async function imagesFromLink() {
     q.delete('fig');
     history.replaceState(null, '', `#${q}`);
   }
+  if (q.has('start')) {
+    const start = JSON.parse(q.get('start'));
+    q.delete('start');
+    history.replaceState(null, '', `#${q}`);
+    await setStart(start);
+  }
   const src = q.get('face') ?? '';
   const skin = (q.get('skin') ?? '').split(',').map(Number);
-  // Landet als Bildquelle im HTML, deshalb nur echte Bilddaten zulassen.
-  if (!/^data:image\/(png|webp);base64,[\w+/=]+$/.test(src) || skin.length !== 3 || !skin.every(Number.isFinite)) return;
+  if (!IMAGE.test(src) || skin.length !== 3 || !skin.every(Number.isFinite)) return;
   await setKv('face', { src, skin, selfie: true });
   q.delete('face');
   q.delete('skin');

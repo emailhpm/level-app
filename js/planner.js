@@ -56,7 +56,7 @@ const SCHEMA = {
             items: {
               type: 'object',
               additionalProperties: false,
-              required: ['name', 'note', 'sets', 'reps_min', 'reps_max', 'seconds', 'weight_kg'],
+              required: ['name', 'note', 'sets', 'reps_min', 'reps_max', 'seconds'],
               properties: {
                 name: { type: 'string', enum: CATALOG },
                 note: { type: 'string', description: 'Gerät oder Ausführung in ein bis drei Wörtern, sonst leer.' },
@@ -64,7 +64,6 @@ const SCHEMA = {
                 reps_min: { type: ['integer', 'null'], description: 'Untere Grenze. null, wenn bis zum Maximum trainiert wird.' },
                 reps_max: { type: ['integer', 'null'], description: 'Obere Grenze. null, wenn bis zum Maximum trainiert wird.' },
                 seconds: { type: 'boolean', description: 'true, wenn Sekunden statt Wiederholungen gemeint sind.' },
-                weight_kg: { type: ['number', 'null'], description: 'Startgewicht. null, wenn unbekannt oder ohne Gewicht.' },
               },
             },
           },
@@ -82,11 +81,11 @@ Feste Vorgaben, die immer gelten:
 - Nur Übungen aus der vorgegebenen Liste, keine doppelt am selben Tag.
 
 So planst du:
-- Geh von seinen Antworten aus. Was gut läuft, bleibt und wird gesteigert. Was er loswerden will, fliegt raus. Tausche insgesamt etwa ein Drittel der Übungen für neue Reize.
+- Geh von seinen Antworten aus. Was er austauschen will, fliegt raus. Tausche insgesamt etwa ein Drittel der Übungen für neue Reize.
 - Grundübungen zuerst, Isolation danach, Bauch am Schluss.
 - Leg den Schwerpunkt auf seine Fokusbereiche, aber lass keine große Muskelgruppe ganz weg, auch die Beine nicht: über beide Tage mindestens eine Übung für die Oberschenkel-Vorderseite und eine für die Rückseite.
 - Plane Übungen ein, die ihn seinen Kraftzielen näherbringen.
-- Startgewichte leitest du nur aus seinen Angaben ab: „Zu leicht“ heißt etwa 5 Prozent mehr, „Zu schwer“ etwa 10 Prozent weniger, auf 2,5 kg gerundet. Fehlt eine Angabe, lass das Gewicht leer und erfinde nichts.
+- Gewichte nennst du nirgends, die wählt er selbst. War der Plan zu leicht, nimm schwerere Varianten oder weniger Wiederholungen mit mehr Gewicht, war er zu schwer, umgekehrt.
 - Nennt er Schmerzen oder Verletzungen, meide belastende Übungen und rate in der Zusammenfassung, das ärztlich abklären zu lassen.
 - Zusammenfassung und Gründe: jeder Grund höchstens 20 Wörter, ohne Rechnungen und Zeitangaben. Beim Fokus eines Tages höchstens fünf Begriffe.
 - Schreib Deutsch, per Du, klar und ohne Floskeln.`;
@@ -96,17 +95,15 @@ export function briefing({ profile, survey, plan, stats }) {
   const lines = [
     `Person: ${profile.alter} Jahre, ${profile.cm} cm, ${survey.kg} kg${stats.startKg && stats.startKg !== survey.kg ? ` (Start: ${stats.startKg} kg)` : ''}. Ziel: Muskelaufbau.`,
     `Letzte drei Monate: ${stats.visits} Besuche im Studio, davon ${stats.boxing} Mal Boxen, ${stats.pauses} Ausfalltage.`,
-    `Kraftziele: ${Object.values(CHALLENGES).map((c) => c.title).join(', ')}. Stand: ${survey.pullups ?? 'unbekannt'} Klimmzüge am Stück, ${survey.situps ?? 'unbekannt'} Sit-ups in 4 Sätzen.`,
+    `Kraftziele: ${Object.values(CHALLENGES).map((c) => c.title).join(', ')}. Stand: ${survey.pullups ?? 'unbekannt'} Klimmzüge am Stück, ${survey.situps ?? 'unbekannt'} Sit-ups in ${CHALLENGES.situp.sets} Sätzen.`,
     `Gefühl beim aktuellen Plan: ${survey.feel}. Dauer pro Training: ${survey.time}.`,
     `Fokus: ${survey.focus.join(', ') || 'kein besonderer'}.`,
     `Schmerzen oder Verletzungen: ${survey.pain || 'keine'}.`,
+    `Austauschen: ${survey.swap.join(', ') || 'nichts Bestimmtes'}.`,
     survey.wish && `Eigener Wunsch: ${survey.wish}`,
     '',
     'Aktueller Plan:',
     formatPlan(plan),
-    '',
-    'Seine Rückmeldung je Übung:',
-    ...survey.exercises.map((e) => `- ${e.name}: ${e.state}${e.kg ? `, aktuell ${String(e.kg).replace('.', ',')} kg` : ''}`),
   ];
   return lines.filter((l) => l !== undefined && l !== false && l !== '').join('\n');
 }
@@ -121,7 +118,7 @@ export const toDays = (answer) =>
       // Runde Klammern trennen im Planeditor den Zusatz ab, im Zusatz selbst würden sie stören.
       const note = e.note.replace(/[()]/g, '').trim();
       const max = e.reps_max ?? e.reps_min;
-      return { name: e.name, ...(note && { note }), sets: e.sets, ...(e.reps_min && e.reps_min < max && { repsMin: e.reps_min }), reps: max, unit: e.seconds && max ? 's' : '', kg: e.weight_kg || null };
+      return { name: e.name, ...(note && { note }), sets: e.sets, ...(e.reps_min && e.reps_min < max && { repsMin: e.reps_min }), reps: max, unit: e.seconds && max ? 's' : '', kg: null };
     }),
   }));
 

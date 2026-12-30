@@ -81,17 +81,17 @@ test('Boxstatistik summiert Minuten je Woche und zählt kurze Einheiten nicht al
 
 test('Sit-ups zählen in Summe, die Verteilung auf die Sätze ist egal', () => {
   const sit = (date, ...sets) => ({ id: date, type: 'situp', date, sets });
-  const [a, b] = L.attempts([sit('2027-02-01', 60, 40, 30, 20), sit('2027-01-01', 25, 25, 25, 25), pull('2027-01-02', 9, 9, 9)], 'situp');
+  const [a, b] = L.attempts([sit('2027-02-01', 60, 50, 40, 30, 20), sit('2027-01-01', 20, 20, 20, 20, 20), pull('2027-01-02', 9, 9, 9)], 'situp');
   expect(a).toMatchObject({ total: 100, done: false });
-  expect(a.share).toBeCloseTo(2 / 3);
-  expect(b).toMatchObject({ total: 150, done: true });
+  expect(a.share).toBeCloseTo(1 / 2);
+  expect(b).toMatchObject({ total: 200, done: true });
 });
 
-test('Klimmzüge: erst drei Sätze mit je 15 sind geschafft', () => {
-  const [a, b, c, d] = L.attempts([pull('2027-03-01', 15, 15, 15), pull('2027-01-01', 8, 6, 4), pull('2027-02-01', 30, 15, 0), pull('2027-02-02', 15, 15)], 'klimmzug');
-  expect(a.share).toBeCloseTo(0.4);
+test('Klimmzüge: erst vier Sätze mit je 15 sind geschafft', () => {
+  const [a, b, c, d] = L.attempts([pull('2027-03-01', 15, 15, 15, 15), pull('2027-01-01', 8, 6, 4, 3), pull('2027-02-01', 30, 15, 15, 0), pull('2027-02-02', 15, 15, 15)], 'klimmzug');
+  expect(a.share).toBeCloseTo(0.35);
   expect([a, b, c, d].map((x) => x.done)).toEqual([false, false, false, true]);
-  expect(b.share).toBeCloseTo(2 / 3);
+  expect(b.share).toBeCloseTo(3 / 4);
 });
 
 test('Monatsraster beginnt montags und kennt Schaltjahre', () => {

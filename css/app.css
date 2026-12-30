@@ -256,6 +256,18 @@ mark { display: inline-block; padding: 3px 10px; border-radius: 12px; background
 .compare .tag { position: absolute; bottom: 14px; padding: 7px 13px; border-radius: 17px; background: rgb(16 17 12 / .78); font-weight: 600; font-size: 14px; pointer-events: none; }
 .compare .tag.r { right: 14px; }
 .compare .tag.l { left: 14px; }
+/* Fortschritt in Bildern auf der Startseite */
+.shots { background: var(--sky); }
+.duo { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
+.duo + .sub { margin-top: 14px; }
+.frame { position: relative; aspect-ratio: 3 / 4; border-radius: 24px; overflow: hidden; background: var(--ink); }
+.frame img { position: absolute; max-width: none; }
+.frame img.cover { inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.frame em { position: absolute; left: 10px; bottom: 10px; padding: 5px 11px; border-radius: 14px; background: rgb(16 17 12 / .78); color: #fff; font-style: normal; font-weight: 600; font-size: 13px; }
+.frame.empty { display: grid; place-items: center; align-content: center; gap: 4px; padding: 12px; text-align: center; background: #fff; box-shadow: inset 0 0 0 2px rgb(16 17 12 / .1); }
+.frame.empty svg { width: 34px; height: 34px; margin-bottom: 6px; }
+.frame.empty b { font-weight: 650; }
+.frame.empty small { font-size: 14px; color: var(--soft); }
 .strip { display: flex; gap: 10px; overflow-x: auto; margin: 0 -18px; padding: 2px 18px; scrollbar-width: none; }
 .strip button { flex: none; width: 92px; font-weight: 600; font-size: 13px; text-align: center; color: var(--soft); }
 .strip img { display: block; width: 92px; height: 122px; object-fit: cover; border-radius: 22px; margin-bottom: 6px; }
@@ -311,17 +323,16 @@ mark { display: inline-block; padding: 3px 10px; border-radius: 12px; background
 .choice span { display: block; padding: 12px 16px; border-radius: 24px; background: var(--mist); font-weight: 600; }
 .choice input:checked + span { background: var(--ink); color: #fff; }
 .choice input:focus-visible + span { outline: 3px solid var(--ink); outline-offset: 3px; }
-.states { list-style: none; padding: 0; margin-top: 12px; display: grid; gap: 8px; }
-.states li { display: flex; align-items: center; gap: 14px; padding: 8px; border-radius: 24px; background: var(--mist); }
-.states .thumb { width: 72px; height: 72px; flex: none; }
-.states div { flex: 1; min-width: 0; }
-.ask { display: grid; grid-template-columns: 1fr 88px; gap: 8px; margin-top: 6px; }
-.ask select, .ask input { height: 44px; width: 100%; min-width: 0; border: 2px solid transparent; border-radius: 16px; background: #fff; padding: 0 12px; font-size: 16px; font-weight: 600; -webkit-appearance: none; appearance: none; }
-.ask select { padding-right: 30px; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2310110C' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E") no-repeat right 8px center / 20px; }
-.ask select:focus, .ask input:focus { outline: 0; border-color: var(--ink); }
-.ask label { position: relative; display: block; }
-.ask label input { padding-right: 32px; }
-.ask label i { position: absolute; right: 12px; top: 12px; font-style: normal; font-size: 14px; color: var(--soft); pointer-events: none; }
+.swap { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
+.swap label { position: relative; font-size: 13px; font-weight: 600; line-height: 1.25; text-align: center; min-width: 0; hyphens: auto; -webkit-hyphens: auto; }
+.swap input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; z-index: 1; }
+.swap .thumb { display: block; width: 100%; height: auto; aspect-ratio: 1; margin-bottom: 6px; transition: opacity .15s; }
+.swap i { position: absolute; top: 8px; right: 8px; width: 32px; height: 32px; border-radius: 50%; background: var(--ink); color: #fff; display: grid; place-items: center; transform: scale(0); transition: transform .15s; }
+.swap i svg { width: 18px; height: 18px; stroke-width: 2.6; }
+.swap input:checked ~ .thumb { opacity: .3; }
+.swap input:checked ~ i { transform: none; }
+.swap input:checked ~ span:last-child { text-decoration: line-through; }
+.swap input:focus-visible ~ .thumb { outline: 3px solid var(--ink); outline-offset: 2px; }
 .why { list-style: none; padding: 0; margin: 14px 0 26px; display: grid; gap: 10px; }
 .why li { display: flex; gap: 10px; }
 .why svg { width: 20px; height: 20px; margin-top: 1px; stroke-width: 2.6; }
