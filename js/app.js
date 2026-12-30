@@ -11,9 +11,8 @@ Schrägbankdrücken (Kurzhanteln) 3x8-12
 Liegestütze 3xmax
 Schulterdrücken (Maschine oder Kurzhanteln) 3x8-12
 Seitheben 4x12-15
-Trizepsdrücken (Kabel) 3x10-12
-Crunches (Maschine oder Kabel) 3x12-15
-Plank 2-3x30-60s
+Dips 3x8-12
+Sit-ups 4x20-30
 
 Pull (Rücken, hintere Schulter, Bizeps, Beine):
 Aufwärmen: 5 Minuten joggen, dann mobilisieren
