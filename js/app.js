@@ -1,6 +1,7 @@
 import * as L from './logic.js';
 import * as db from './db.js';
 import { POSES, poseFor, draw, animate } from './figure.js';
+import * as push from './push.js';
 import { CATALOG, TIME, createPlan, duration, fullName, restFor } from './planner.js';
 
 const PLAN = `Push (Brust, Schultern, Trizeps, Bauch):
@@ -64,10 +65,10 @@ const today = () => L.toDay();
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const pct = (x) => `${Math.abs(x) < 0.0005 ? '±' : x > 0 ? '+' : '−'}${num(Math.abs(x * 100), 1)} %`;
 
-const S = { tab: 'heute', month: null, entry: null, profile: null, plan: null, key: null, boxRun: null, backup: null, face: null, figures: null, seen: 0, burn: null, survey: null, proposal: null, oldPlan: null, later: null, start: null, sessions: [], weights: [], photos: [] };
+const S = { tab: 'heute', month: null, entry: null, profile: null, plan: null, key: null, boxRun: null, backup: null, face: null, figures: null, seen: 0, burn: null, survey: null, proposal: null, oldPlan: null, later: null, start: null, push: null, sessions: [], weights: [], photos: [] };
 // `at` ordnet mehrere Einträge vom selben Tag, sonst wäre unklar, welches Foto das Startfoto ist.
 const byTime = (a, b) => (a.date === b.date ? a.at - b.at : a.date < b.date ? -1 : 1);
-const KV = ['profile', 'plan', 'key', 'boxRun', 'backup', 'face', 'figures', 'seen', 'survey', 'proposal', 'oldPlan', 'later', 'start'];
+const KV = ['profile', 'plan', 'key', 'boxRun', 'backup', 'face', 'figures', 'seen', 'survey', 'proposal', 'oldPlan', 'later', 'start', 'push'];
 
 async function loadState() {
   for (const k of KV) S[k] = await db.get(k);
@@ -378,6 +379,7 @@ const VIEWS = {
     return `<header class="hello"><div><p class="sub">Hallo ${esc(S.profile.name)}</p><h1>${moodLine()}</h1></div><button class="avatar" data-do="tab" data-arg="ich" aria-label="Dein Profil">${faceImg()}</button></header>
       ${mountain()}
       ${todayCard()}
+      ${pushCard()}
       ${reviewCard()}
       ${calendar()}
       ${photoCard()}
@@ -456,6 +458,7 @@ const VIEWS = {
         <li><button data-do="profile"><span>Profil<small>Name, Alter, Größe</small></span></button></li>
         <li><button data-do="loadFigures"><span>Figuren laden<small>${S.figures ? `${Object.keys(S.figures).length} Bilder geladen` : 'Datei „Level Figuren.json“ aus iCloud Drive'}</small></span></button></li>
         <li><button data-do="face"><span>Gesicht für die Übungen<small>${S.face?.selfie ? 'Aus deinem Selfie' : S.face?.src ? 'Aus deinem Spiegelfoto' : 'Noch keins'}</small></span></button></li>
+        <li><button data-do="push"><span>Mitteilungen<small>${S.push ? REMINDERS : 'Ausgeschaltet'}</small></span></button></li>
         <li><button data-do="key"><span>Claude verbinden<small>${S.key ? 'Eingerichtet' : 'Noch nicht eingerichtet'}</small></span></button></li>
         <li><button data-do="backup"><span>Sicherung erstellen<small>${S.backup ? `Zuletzt am ${date(S.backup)}` : 'Noch keine. Deine Daten liegen nur auf diesem Gerät.'}</small></span></button></li>
         <li><button data-do="restore"><span>Sicherung einspielen<small>Ersetzt den aktuellen Stand</small></span></button></li>
@@ -563,6 +566,7 @@ function render() {
   const done = !!on(today(), 'kraft');
   tabs.innerHTML = `${tab('heute', 'home', 'Heute')}${tab('training', 'dumbbell', 'Training')}<button class="main" data-do="check" aria-pressed="${done}" aria-label="Training heute abhaken">${icon('check')}</button>${tab('boxen', 'bolt', 'Boxen')}${tab('erfolge', 'chart', 'Erfolge')}`;
   paint(v);
+  syncPush();
   climb(v, !!S.burn);
   if (S.burn && S.tab === 'heute' && !$('#sheet').open) celebrate(v);
 }
@@ -578,7 +582,7 @@ function renderStart() {
     <div class="fields"><label class="field">Gewicht in kg<input name="kg" required inputmode="decimal" value="${val('kg')}"></label><label class="field">Größe in cm<input name="cm" required inputmode="numeric" value="${val('cm')}"></label><label class="field">Alter<input name="alter" required inputmode="numeric" value="${val('alter')}"></label></div>
     <button type="button" class="photo-pick" data-do="startShot">${S.start ? `<img decoding="sync" src="${URL.createObjectURL(S.start.blob)}" alt=""><span>Dein Startfoto ist schon da. Tippen zum Ändern.</span>` : `<i>${icon('camera')}</i><span>Startfoto auswählen</span>`}</button>
     <button class="slide"><i>${icon('arrow')}</i>Als Lappen starten${icon('chevrons')}</button></form>
-    <p class="note">Alles bleibt auf diesem Gerät. Es gibt kein Konto und keinen Server.</p>`;
+    <p class="note">Deine Daten bleiben auf diesem Gerät. Es gibt kein Konto.</p>`;
 }
 
 /* ---------- Fotos ---------- */
@@ -761,6 +765,47 @@ async function boxDone(minutes) {
   if (now.index > before) return levelUp(now, closeAudio);
   doneSheet(full ? `${minutes} Minuten geschafft.` : `${plural(minutes, 'Minute', 'Minuten')} geboxt.`, full ? `Boxen steht für diese Woche. ${L.visits(S.sessions)} von ${GOAL.visits} Besuchen.` : `Fürs Wochenziel zählen ${GOAL.boxMinutes} Minuten an einem Tag.`, 'close', closeAudio);
 }
+
+/* ---------- Mitteilungen ---------- */
+
+const REMINDERS = `${['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'].filter((_, i) => L.REMIND.days[i]).join(', ')} um ${L.REMIND.hour} Uhr`;
+
+/** Nur was der Dienst zum Erinnern braucht: Tage mit Training oder Ausfall, nächstes Training, Termine. */
+function pushState() {
+  const from = L.addDays(L.weekOf(today()), -7);
+  const own = S.sessions.filter((x) => L.isVisit(x) || x.type === 'pause');
+  const photo = S.photos.at(-1);
+  const plan = L.nextReview(S.plan.since);
+  return {
+    next: nextName(),
+    last: own.findLast(L.isVisit)?.date ?? null,
+    photo: photo ? L.addDays(photo.date, PHOTO_EVERY) : today(),
+    plan: S.later > plan ? S.later : plan,
+    sessions: own.filter((x) => x.date >= from).map(({ date, type, minutes }) => ({ date, type, minutes })),
+  };
+}
+
+/** Zuletzt übermittelter Stand. Startet leer, damit jeder App-Start einmal abgleicht. */
+let synced = '';
+/** Läuft nach jedem Zeichnen, schickt aber nur Änderungen. Klappt es nicht, versucht es das nächste Zeichnen wieder. */
+function syncPush() {
+  if (!S.push) return;
+  const state = pushState();
+  const text = JSON.stringify(state);
+  if (text === synced) return;
+  synced = text;
+  push.sync(S.push, state).then(
+    (ok) => ok || setKv('push', null),
+    (e) => {
+      synced = '';
+      console.warn(e);
+    },
+  );
+}
+
+/** Erinnert in der App auf dem Home-Bildschirm daran, die Mitteilungen einzuschalten. */
+const pushCard = () =>
+  S.push || !navigator.standalone || !push.available() ? '' : `<article class="card due"><h2>Level darf sich melden</h2><p>${REMINDERS}, wenn noch ein Training ansteht. Dazu Foto und neuer Plan, sobald sie fällig sind.</p><div class="pills"><button class="pill" data-do="push">Mitteilungen einschalten</button></div></article>`;
 
 /* ---------- Trainingsplan anpassen ---------- */
 
@@ -1023,6 +1068,24 @@ const A = {
       throw e;
     }
   },
+  push() {
+    const title = head('Mitteilungen');
+    if (!push.available()) return sheet(`${title}<p>Mitteilungen gehen nur in der App auf dem Home-Bildschirm. Öffne Level dort und tippe hier noch einmal.</p>`);
+    if (S.push) return sheet(`${title}<p>Level meldet sich ${REMINDERS}, wenn noch etwas ansteht. Höchstens einmal am Tag und nie an Ausfalltagen.</p><div class="pills two"><button class="pill ghost" data-do="pushOff">Ausschalten</button><button class="pill" data-do="pushTest">Testnachricht</button></div>`);
+    sheet(`${title}<p>Level meldet sich ${REMINDERS}, wenn noch ein Training ansteht. Freitags, wenn die Woche knapp wird, nach 7 Tagen Pause und wenn Foto oder neuer Plan fällig sind. Höchstens einmal am Tag.</p>
+      <p class="sub note">Dafür speichert ein kleiner Dienst bei Cloudflare die Push-Adresse dieses Geräts, deine Trainings- und Ausfalltage, das nächste Training und die Termine. Name, Fotos und Gewicht nicht.</p>
+      <form data-form="push"><label class="field">Dein Code<input name="code" required autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="wort-wort-wort-12"></label><div class="pills"><button class="pill lime">Einschalten und testen</button></div></form>`);
+  },
+  async pushTest() {
+    await push.enable(S.push, pushState());
+    toast('Testnachricht ist unterwegs.');
+  },
+  async pushOff() {
+    await push.disable(S.push);
+    await setKv('push', null);
+    closeSheet();
+    toast('Mitteilungen sind aus.');
+  },
   key(next = '') {
     sheet(`${head('Claude verbinden')}<p>Claude passt deinen Trainingsplan an und beurteilt auf Wunsch deine Fotos. Dafür braucht die App einen API-Schlüssel mit Guthaben von platform.claude.com. Ein Plan kostet wenige Cent.</p>
       <p class="note">Bei Claude Max, Ultra und Team ist jeden Monat Guthaben dabei. Freischalten kannst du es auf claude.ai unter Einstellungen, Abrechnung.</p>
@@ -1183,6 +1246,13 @@ const FORMS = {
     await makePlan();
   },
   tweak: (f) => makePlan(f.wish.trim()),
+  async push(f) {
+    const code = f.code.trim().toLowerCase();
+    await push.enable(code, pushState());
+    await setKv('push', code);
+    closeSheet();
+    toast('Mitteilungen sind an. Die Testnachricht ist unterwegs.');
+  },
   async key(f, form) {
     if (f.key) await setKv('key', f.key.trim());
     if (form.dataset.next) return makePlan();

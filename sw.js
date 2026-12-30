@@ -1,8 +1,8 @@
-const VERSION = '7f78ece452';
+const VERSION = 'b8a2889624';
 const SHELL = 'level-' + VERSION;
 // Die Mess-Engine ist groß und ändert sich nicht mit der App, deshalb ein eigener Cache ohne Version.
 const ENGINE = 'level-engine-1.5.0';
-const FILES = ['./', 'css/app.css', 'js/app.js', 'js/logic.js', 'js/db.js', 'js/figure.js', 'js/body.js', 'js/ai.js', 'js/planner.js', 'img/berg.webp', 'fonts/mona-sans-latin-wdth-normal.woff2', 'icons/icon-180.png'];
+const FILES = ['./', 'css/app.css', 'js/app.js', 'js/logic.js', 'js/db.js', 'js/figure.js', 'js/body.js', 'js/ai.js', 'js/planner.js', 'js/push.js', 'img/berg.webp', 'fonts/mona-sans-latin-wdth-normal.woff2', 'icons/icon-180.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
@@ -20,6 +20,16 @@ self.addEventListener('activate', (e) => {
       .then((keys) => Promise.all(keys.filter((k) => k.startsWith('level-') && k !== SHELL && k !== ENGINE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
+});
+
+// Safari zeigt die Mitteilungen selbst an, andere Browser brauchen diese beiden Schritte.
+self.addEventListener('push', (e) => {
+  const { title, navigate, ...options } = e.data.json().notification;
+  e.waitUntil(self.registration.showNotification(title, { ...options, icon: 'icons/icon-180.png', data: navigate }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window' }).then(([open]) => (open ? open.focus() : self.clients.openWindow(e.notification.data))));
 });
 
 self.addEventListener('fetch', (e) => {

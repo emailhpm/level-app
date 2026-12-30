@@ -110,6 +110,9 @@ export function attempts(sessions, type) {
     });
 }
 
+/** Erinnerungen: Wochentag (0 = Sonntag) mit geplanter Einheit, Uhrzeit in Berlin. */
+export const REMIND = { days: { 2: 'kraft', 4: 'kraft', 6: 'boxen' }, hour: 17 };
+
 /** Derselbe Tag drei Monate später, am Monatsende der letzte Tag. */
 export function nextReview(since) {
   const month = addMonths(since.slice(0, 7), 3);

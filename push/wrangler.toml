@@ -1,0 +1,15 @@
+# Versand der Erinnerungen, läuft im kostenlosen Rahmen von Cloudflare.
+# Ändern: in diesem Ordner `bunx --bun wrangler deploy`.
+# Secrets: VAPID (privater Schlüssel als JWK, der öffentliche steht in js/push.js) und CODE (Freischaltcode für neue Geräte).
+name = "level-push"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+preview_urls = false
+
+[triggers]
+crons = ["0,10,20 15,16 * * *"]   # UTC: 17 Uhr in Berlin ist 15 Uhr im Sommer und 16 Uhr im Winter
+
+[[kv_namespaces]]
+binding = "DEVICES"
+id = "c2ba2c13aa8648a186bc3e744e92abea"
